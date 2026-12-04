@@ -4,6 +4,7 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>NOISE-B站播放器</title>
+    <link rel="preconnect" href="https://player.bilibili.com" crossorigin>
     <style>
         html,
         body {
@@ -24,97 +25,86 @@
             background: #000;
         }
 
-        .center-message {
+        .player-loading {
             position: absolute;
-            left: 50%;
-            top: 10px;
-            transform: translateX(-50%) rotate(-1.4deg);
-            display: none;
-            max-width: min(520px, 92vw);
-            padding: 12px 14px 12px 14px;
-            border-radius: 16px;
-            border: 2px dashed rgba(255, 255, 255, 0.28);
-            background:
-                radial-gradient(circle at 12% 18%, rgba(255, 228, 150, 0.22), transparent 54%),
-                radial-gradient(circle at 86% 26%, rgba(170, 210, 255, 0.18), transparent 56%),
-                rgba(12, 16, 28, 0.72);
-            color: rgba(242, 246, 255, 0.94);
-            font-size: 14px;
-            line-height: 1.6;
-            font-weight: 700;
-            letter-spacing: 0.01em;
-            box-shadow:
-                0 18px 38px rgba(0, 0, 0, 0.32),
-                8px 8px 0 rgba(0, 0, 0, 0.22);
-            backdrop-filter: none;
-            z-index: 11;
-        }
-
-        .center-message::before {
-            content: "";
-            position: absolute;
-            top: -10px;
-            left: 14px;
-            width: 74px;
-            height: 22px;
-            border-radius: 8px;
-            transform: rotate(-6deg);
-            background: rgba(255, 255, 255, 0.14);
-            border: 1px solid rgba(255, 255, 255, 0.18);
-            box-shadow: 0 10px 22px rgba(0, 0, 0, 0.26);
-            pointer-events: none;
-        }
-
-        .center-message::after {
-            content: "";
-            position: absolute;
-            right: 0;
-            bottom: 0;
-            width: 0;
-            height: 0;
-            border-style: solid;
-            border-width: 0 0 18px 18px;
-            border-color: transparent transparent rgba(255, 255, 255, 0.18) transparent;
-            pointer-events: none;
-        }
-
-        .close-button {
-            position: absolute;
-            right: 10px;
-            top: 10px;
-            width: 28px;
-            height: 28px;
-            border-radius: 999px;
-            border: 1px solid rgba(255, 255, 255, 0.18);
-            background: rgba(13, 17, 30, 0.56);
-            color: rgba(242, 246, 255, 0.92);
-            cursor: pointer;
-            font-size: 16px;
-            line-height: 1;
-            display: inline-flex;
+            inset: 0;
+            z-index: 9;
+            display: flex;
+            flex-direction: column;
             align-items: center;
             justify-content: center;
+            gap: 10px;
+            padding: 16px;
+            background:
+                radial-gradient(circle at 20% 18%, rgba(251, 114, 153, 0.24), transparent 56%),
+                radial-gradient(circle at 82% 82%, rgba(0, 161, 214, 0.18), transparent 52%),
+                #0e1220;
+            color: #f6f7ff;
+            text-align: center;
+            transition: opacity 0.3s ease, visibility 0.3s ease;
         }
 
-        .message-text {
-            display: block;
-            padding-right: 34px;
+        body.player-ready .player-loading {
+            opacity: 0;
+            visibility: hidden;
+            pointer-events: none;
         }
 
-        .message-text strong {
+        .player-loading-badge {
             display: inline-flex;
             align-items: center;
-            gap: 6px;
+            padding: 4px 12px;
+            border: 1.5px solid rgba(251, 114, 153, 0.66);
+            border-radius: 999px 999px 999px 10px;
+            background: rgba(255, 255, 255, 0.08);
+            color: #ffc4d8;
+            font-size: 0.62rem;
             font-weight: 900;
+            letter-spacing: 0.16em;
+            line-height: 1.5;
         }
 
-        .message-text strong::before {
-            content: "";
-            width: 8px;
-            height: 8px;
+        .player-loading-title {
+            max-width: 92%;
+            margin: 0;
+            color: rgba(242, 246, 255, 0.94);
+            font-size: 13px;
+            font-weight: 700;
+            line-height: 1.6;
+            letter-spacing: 0.02em;
+        }
+
+        .player-loading-track {
+            width: min(148px, 62%);
+            height: 4px;
             border-radius: 999px;
-            background: rgba(255, 226, 114, 0.9);
-            box-shadow: 0 0 0 4px rgba(255, 226, 114, 0.18);
+            background: rgba(255, 255, 255, 0.12);
+            overflow: hidden;
+        }
+
+        .player-loading-track i {
+            display: block;
+            width: 42%;
+            height: 100%;
+            border-radius: inherit;
+            background: linear-gradient(90deg, #fb7299, #00a1d6);
+            animation: player-loading-scan 1.15s ease-in-out infinite;
+        }
+
+        @keyframes player-loading-scan {
+            0% { transform: translateX(-110%); }
+            100% { transform: translateX(260%); }
+        }
+
+        @media (prefers-reduced-motion: reduce) {
+            .player-loading {
+                transition: none;
+            }
+
+            .player-loading-track i {
+                animation: none;
+                transform: translateX(70%);
+            }
         }
 
         .control-button {
@@ -207,9 +197,10 @@
         </span>
     </button>
 
-    <div class="center-message" id="centerMessage" role="status" aria-live="polite">
-        <span class="close-button" onclick="closeMessage()" aria-label="关闭提示">×</span>
-        <span class="message-text"><strong>提示</strong> 正在载入视频…</span>
+    <div class="player-loading" id="playerLoading" role="status" aria-live="polite">
+        <span class="player-loading-badge">BILIBILI</span>
+        <span class="player-loading-title" id="playerLoadingTitle">正在准备播放器…</span>
+        <span class="player-loading-track" aria-hidden="true"><i></i></span>
     </div>
 
     <script>
@@ -220,8 +211,7 @@
         const autoplayEnabled = urlParams.get('autoplay') === '1';
         const proxyBase = String(urlParams.get('proxy') || '').replace(/\/+$/, '');
         const playerFrame = document.querySelector('iframe');
-        const messageBox = document.getElementById('centerMessage');
-        const messageText = messageBox ? messageBox.querySelector('.message-text') : null;
+        const playerLoadingTitle = document.getElementById('playerLoadingTitle');
 
         // 兜底片单：任何一个取数通道都不可用时，播这里，保证播放器永远有内容。
         // 取自媒体库 3271958393 的收藏（已通过 /x/web-interface/view 校验可播放），
@@ -240,7 +230,6 @@
         ];
         const FETCH_TIMEOUT = 7000;
 
-        let showMessage = true;
         let playedVideos = [];
         let currentVideoIndex = -1;
         let timerId = null;
@@ -283,26 +272,29 @@
             }
         }
 
-        function setMessage(visible, text) {
-            if (!messageBox) return;
-            messageBox.style.display = visible && showMessage ? 'block' : 'none';
-            if (text && messageText) messageText.innerHTML = `<strong>提示</strong> ${text}`;
+        function setLoading(text) {
+            document.body.classList.remove('player-ready');
+            if (playerLoadingTitle && text) playerLoadingTitle.textContent = text;
         }
 
-        function closeMessage() {
-            showMessage = false;
-            setMessage(false);
+        function notifyParent(state) {
+            if (window.parent === window) return;
+            try {
+                window.parent.postMessage({ source: 'ndh-bilibili', state: state }, '*');
+            } catch (e) {
+            }
         }
 
         function iframeLoaded() {
             if (!playerFrame) return;
-            // onload 也会在 about:blank 时触发，只有真正加载了播放器才收起提示
+            // onload 也会在 about:blank 时触发，只有真正加载了播放器才算就绪
             if (!playerFrame.src || playerFrame.src.indexOf('player.bilibili.com') === -1) return;
             if (loadingGuard) {
                 clearTimeout(loadingGuard);
                 loadingGuard = null;
             }
-            setMessage(false);
+            document.body.classList.add('player-ready');
+            notifyParent('ready');
         }
 
         if (playerFrame) {
@@ -402,12 +394,12 @@
                 timerId = null;
             }
             if (loadingGuard) clearTimeout(loadingGuard);
-            setMessage(true, '正在载入视频…');
+            setLoading('正在载入视频…');
             playerFrame.src = `https://player.bilibili.com/player.html?isOutside=true&bvid=${encodeURIComponent(bvid)}&p=1&autoplay=${autoplayEnabled ? 1 : 0}&high_quality=1&danmaku=0`;
             // 播放器被墙/超时时给一句可操作的提示，而不是一直转圈
             loadingGuard = setTimeout(() => {
                 loadingGuard = null;
-                setMessage(true, '播放器加载较慢，可点右侧按钮换一个视频');
+                setLoading('播放器加载较慢，可点两侧按钮换一个视频');
             }, 15000);
             if (autoplayEnabled) {
                 scheduleNext(bvid);
@@ -433,9 +425,28 @@
             playBvid(chosen);
         }
 
+        let favFetchStarted = false;
+
+        // 收藏列表在后台拉取：先用内置片单把播放器打开，接口慢/失败都不影响首屏出画面
+        function loadFavListInBackground() {
+            if (favFetchStarted || !mediaId) return;
+            favFetchStarted = true;
+            fetchFirst(favSources(), data => {
+                const bvids = extractBvids(data);
+                if (!bvids.length) throw new Error('empty');
+                return bvids;
+            })
+                .then(bvids => {
+                    cachedBvids = bvids.slice();
+                    writeCache(cachedBvids);
+                })
+                .catch(() => {
+                });
+        }
+
         function playRandomVideo() {
             if (!mediaId) {
-                playFallbackList('缺少参数：id（mediaId），先播放内置片单');
+                playFallbackList();
                 return;
             }
 
@@ -449,30 +460,17 @@
                 return;
             }
 
-            setMessage(true, '正在获取收藏列表…');
-
-            fetchFirst(favSources(), data => {
-                const bvids = extractBvids(data);
-                if (!bvids.length) throw new Error('empty');
-                return bvids;
-            })
-                .then(bvids => {
-                    cachedBvids = bvids.slice();
-                    writeCache(cachedBvids);
-                    pickFrom(cachedBvids);
-                })
-                .catch(() => {
-                    playFallbackList();
-                });
+            // 不再等待收藏接口：先播内置片单，收藏列表后台获取，下次切换视频时生效
+            playFallbackList();
+            loadFavListInBackground();
         }
 
-        function playFallbackList(note) {
+        function playFallbackList() {
             const list = readFallback();
             if (!list.length) {
-                setMessage(true, '加载失败，请刷新或更换网络/地区');
+                setLoading('加载失败，请刷新或更换网络/地区');
                 return;
             }
-            if (note) setMessage(true, note);
             pickFrom(list);
         }
 

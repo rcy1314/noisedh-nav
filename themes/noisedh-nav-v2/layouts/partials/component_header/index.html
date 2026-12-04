@@ -226,32 +226,76 @@
                         <div class="results-header">当前搜索结果如下：</div>
                     </div>
                     <div class="header-bilibili-panel">
-                        <div class="bilibiliindex top-bilibili-block">
-                            <iframe data-src='{{ printf "%s?id=%s" (( $.Site.Params.bilibili.iframeUrl | default "bilibili.html") | relURL) ($.Site.Params.bilibili.mediaId | default "") }}'
+                        <div class="bilibiliindex top-bilibili-block" id="bilibili-panel">
+                            <div class="bilibili-cover" id="bilibili-cover">
+                                <span class="bilibili-cover-badge">BILIBILI</span>
+                                <svg class="bilibili-cover-tv" viewBox="0 0 68 52" fill="none" aria-hidden="true">
+                                    <path d="M27 9 33 2m8 7-6-7" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" />
+                                    <rect x="4.5" y="8.5" width="59" height="38" rx="10" stroke="currentColor" stroke-width="2.4" />
+                                    <path d="M29 21.5 41.5 27 29 33Z" fill="currentColor" />
+                                    <path d="M13 40h5m32 0h5" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" opacity="0.5" />
+                                </svg>
+                                <span class="bilibili-cover-title">B站播放器</span>
+                                <span class="bilibili-cover-status" id="bilibili-cover-status" role="status">正在准备视频…</span>
+                                <span class="bilibili-cover-progress" aria-hidden="true"><i></i></span>
+                            </div>
+                            <iframe data-src='{{ printf "%s?id=%s&autoplay=0" (( $.Site.Params.bilibili.iframeUrl | default "bilibili.html") | relURL) ($.Site.Params.bilibili.mediaId | default "") }}'
                                 class="bilibili-frame"
+                                title="B站播放器"
+                                loading="lazy"
                                 allowtransparency="true"
                                 allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
                                 allowfullscreen></iframe>
                         </div>
                     </div>
                     <script>
-                    // 直播组件延后加载:iframe 内嵌 B 站播放器的 load 会链式阻塞父页面 window.load,
-                    // 导致地址栏一直转圈;改为页面整体加载完成后再挂 src,不占用首屏载入
+                    // 首页加载完成后自动载入视频，明确关闭自动播放；
+                    // 加载期间保留占位封面，不让内嵌播放器拖住首页 load 事件。
                     (function() {
-                        function loadBilibiliFrame() {
-                            var frame = document.querySelector('.bilibili-frame[data-src]');
-                            if (frame) {
-                                frame.src = frame.getAttribute('data-src');
-                                frame.removeAttribute('data-src');
+                        var panel = document.getElementById('bilibili-panel');
+                        var cover = document.getElementById('bilibili-cover');
+                        var status = document.getElementById('bilibili-cover-status');
+                        var frame = panel ? panel.querySelector('.bilibili-frame') : null;
+                        if (!panel || !cover || !frame) return;
+
+                        var started = false;
+                        var revealTimer = null;
+
+                        function reveal() {
+                            if (panel.classList.contains('is-ready')) return;
+                            if (revealTimer) {
+                                window.clearTimeout(revealTimer);
+                                revealTimer = null;
                             }
+                            panel.classList.add('is-ready');
+                            cover.setAttribute('aria-hidden', 'true');
                         }
+
+                        function start() {
+                            if (started) return;
+                            started = true;
+                            panel.classList.add('is-loading');
+                            if (status) status.textContent = '正在载入播放器…';
+                            frame.src = frame.getAttribute('data-src');
+                            // 播放器迟迟没有回传 ready 时，先撤掉封面，露出播放器自身的加载提示
+                            revealTimer = window.setTimeout(reveal, 10000);
+                        }
+
                         if (document.readyState === 'complete') {
-                            window.setTimeout(loadBilibiliFrame, 0);
+                            window.setTimeout(start, 0);
                         } else {
                             window.addEventListener('load', function() {
-                                window.setTimeout(loadBilibiliFrame, 0);
-                            });
+                                window.setTimeout(start, 0);
+                            }, { once: true });
                         }
+
+                        window.addEventListener('message', function(event) {
+                            if (!frame.contentWindow || event.source !== frame.contentWindow) return;
+                            var data = event.data;
+                            if (data && data.source === 'ndh-bilibili' && data.state === 'ready') {
+                                reveal();
+                            }
+                        });
                     })();
                     </script>
                 </div>
@@ -3169,6 +3213,8 @@
     display: flex;
     align-items: center;
     justify-content: center;
+    position: relative;
+    overflow: hidden;
     margin: auto;
     width: 100%;
     min-height: clamp(136px, 16vw, 172px);
@@ -3182,6 +3228,9 @@
   }
 
   .bilibili-frame {
+    position: relative;
+    z-index: 0;
+    display: block;
     width: 100%;
     height: 100%;
     min-height: clamp(124px, 15vw, 164px);
@@ -3189,6 +3238,179 @@
     background: transparent !important;
     box-shadow: none !important;
     border-radius: 12px;
+  }
+
+  .bilibili-cover {
+    position: absolute;
+    inset: 6px;
+    z-index: 2;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
+    width: auto;
+    margin: 0;
+    padding: 12px 16px 16px;
+    border: 0;
+    border-radius: 12px;
+    background:
+      radial-gradient(circle at 16% 18%, rgba(255, 255, 255, 0.9), transparent 54%),
+      radial-gradient(circle at 86% 88%, rgba(255, 199, 222, 0.85), transparent 58%),
+      linear-gradient(135deg, rgba(255, 246, 249, 0.97), rgba(255, 249, 233, 0.95));
+    color: #2a1d33;
+    font: inherit;
+    text-align: center;
+    cursor: pointer;
+    overflow: hidden;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.66);
+    transition: opacity 0.24s ease, visibility 0.24s ease, transform 0.18s ease;
+  }
+
+  .bilibili-cover::before,
+  .bilibili-cover::after {
+    content: "";
+    position: absolute;
+    border-radius: 999px;
+    pointer-events: none;
+  }
+
+  .bilibili-cover::before {
+    top: -26px;
+    right: -20px;
+    width: 84px;
+    height: 84px;
+    background: radial-gradient(circle, rgba(251, 114, 153, 0.34), transparent 68%);
+  }
+
+  .bilibili-cover::after {
+    left: -24px;
+    bottom: -30px;
+    width: 92px;
+    height: 92px;
+    background: radial-gradient(circle, rgba(0, 161, 214, 0.2), transparent 68%);
+  }
+
+  .bilibili-cover:hover {
+    transform: translateY(-1px);
+  }
+
+  .bilibili-cover:active {
+    transform: translateY(1px);
+  }
+
+  .bilibili-cover:focus-visible {
+    outline: 2px dashed rgba(18, 21, 33, 0.62);
+    outline-offset: -6px;
+  }
+
+  .bilibili-cover-badge {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 9px;
+    border: 2px solid rgba(251, 114, 153, 0.72);
+    border-radius: 999px 999px 999px 9px;
+    background: rgba(255, 255, 255, 0.72);
+    color: #b23a66;
+    font-size: 0.62rem;
+    font-weight: 900;
+    letter-spacing: 0.14em;
+    line-height: 1.5;
+  }
+
+  .bilibili-cover-tv {
+    width: 30px;
+    height: 24px;
+    color: #fb7299;
+    flex: 0 0 auto;
+  }
+
+  .bilibili-cover-title {
+    color: #231a30;
+    font-size: 0.9rem;
+    font-weight: 900;
+    letter-spacing: 0.06em;
+    line-height: 1.2;
+  }
+
+  .bilibili-cover-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    max-width: 100%;
+    padding: 3px 10px;
+    border: 1px solid rgba(18, 21, 33, 0.16);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.66);
+    color: rgba(32, 28, 48, 0.78);
+    font-size: 0.7rem;
+    font-weight: 700;
+    line-height: 1.5;
+    box-shadow: 0 2px 0 rgba(17, 20, 34, 0.08);
+    white-space: nowrap;
+  }
+
+  .bilibili-cover-status::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: #fb7299;
+    box-shadow: 0 0 0 3px rgba(251, 114, 153, 0.18);
+  }
+
+  .bilibili-cover-progress {
+    position: absolute;
+    left: 18px;
+    right: 18px;
+    bottom: 9px;
+    height: 3px;
+    border-radius: 999px;
+    background: rgba(18, 21, 33, 0.1);
+    overflow: hidden;
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  .bilibili-cover-progress i {
+    display: block;
+    width: 40%;
+    height: 100%;
+    border-radius: inherit;
+    background: linear-gradient(90deg, #fb7299, #00a1d6);
+    transform: translateX(-110%);
+  }
+
+  .top-bilibili-block.is-loading .bilibili-cover-progress {
+    opacity: 1;
+  }
+
+  .top-bilibili-block.is-loading .bilibili-cover-progress i {
+    animation: bilibili-cover-scan 1.15s ease-in-out infinite;
+  }
+
+  .top-bilibili-block.is-loading .bilibili-cover {
+    cursor: progress;
+  }
+
+  .top-bilibili-block.is-loading .bilibili-cover-status::before {
+    animation: bilibili-cover-pulse 1s ease-in-out infinite;
+  }
+
+  .top-bilibili-block.is-ready .bilibili-cover {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+  }
+
+  @keyframes bilibili-cover-scan {
+    0% { transform: translateX(-110%); }
+    100% { transform: translateX(260%); }
+  }
+
+  @keyframes bilibili-cover-pulse {
+    0%, 100% { opacity: 0.35; }
+    50% { opacity: 1; }
   }
 
   .embed-container,
@@ -3908,6 +4130,45 @@
       linear-gradient(135deg, rgba(28, 34, 57, 0.94), rgba(18, 23, 39, 0.96)),
       #151a2a;
     box-shadow: 6px 6px 0 rgba(5, 8, 18, 0.24);
+  }
+
+  body.io-black-mode .bilibili-cover {
+    background:
+      radial-gradient(circle at 16% 18%, rgba(255, 255, 255, 0.12), transparent 54%),
+      radial-gradient(circle at 86% 88%, rgba(251, 114, 153, 0.2), transparent 58%),
+      linear-gradient(135deg, rgba(44, 31, 52, 0.97), rgba(24, 28, 48, 0.97));
+    color: #f6ecf2;
+    box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.08);
+  }
+
+  body.io-black-mode .bilibili-cover-badge {
+    border-color: rgba(251, 114, 153, 0.52);
+    background: rgba(255, 255, 255, 0.08);
+    color: #ffc4d8;
+  }
+
+  body.io-black-mode .bilibili-cover-title {
+    color: #f7eef5;
+  }
+
+  body.io-black-mode .bilibili-cover-status {
+    border-color: rgba(255, 255, 255, 0.14);
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(238, 243, 255, 0.88);
+    box-shadow: 0 2px 0 rgba(2, 4, 12, 0.28);
+  }
+
+  body.io-black-mode .bilibili-cover-progress {
+    background: rgba(255, 255, 255, 0.14);
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .bilibili-cover,
+    .bilibili-cover-progress i,
+    .bilibili-cover-status::before {
+      animation: none !important;
+      transition: none !important;
+    }
   }
 
   body.io-black-mode .transparent-embed {
