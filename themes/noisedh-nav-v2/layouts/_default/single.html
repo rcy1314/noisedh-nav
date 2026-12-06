@@ -18,48 +18,7 @@
     <link rel="stylesheet" id="fortawesome-css" href='assets/fontawesome-5.15.4/css/all.min.css?v={{ $assetVer }}' type="text/css">
     <link rel="stylesheet" id="fortawesome-v4shims-css" href='assets/fontawesome-5.15.4/css/v4-shims.min.css?v={{ $assetVer }}' type="text/css">
     <script defer type='text/javascript' src='assets/js/jquery.min.js?v={{ $assetVer }}' id='jquery-js'></script>
-    <script>
-        (function() {
-            function closeAll(menu) {
-                menu.querySelectorAll('li.menu-item-has-children.focus').forEach(function(li) {
-                    li.classList.remove('focus');
-                    var a = li.querySelector('a[aria-expanded]');
-                    if (a) a.setAttribute('aria-expanded', 'false');
-                });
-            }
-
-            document.addEventListener('click', function(event) {
-                var menu = document.querySelector('.content-header-menu');
-                if (!menu) return;
-
-                var toggle = event.target.closest('.content-header-menu li.menu-item-has-children > a.content-header-toggle');
-                if (toggle) {
-                    event.preventDefault();
-                    var li = toggle.parentElement;
-                    var willOpen = !li.classList.contains('focus');
-                    closeAll(menu);
-                    if (willOpen) {
-                        li.classList.add('focus');
-                        toggle.setAttribute('aria-expanded', 'true');
-                    } else {
-                        toggle.setAttribute('aria-expanded', 'false');
-                    }
-                    return;
-                }
-
-                if (!event.target.closest('.content-header-menu')) {
-                    closeAll(menu);
-                }
-            });
-
-            document.addEventListener('keydown', function(event) {
-                if (event.key !== 'Escape') return;
-                var menu = document.querySelector('.content-header-menu');
-                if (!menu) return;
-                closeAll(menu);
-            });
-        })();
-    </script>
+    {{ partial "appearance/index.html" . }}
 </head>
 
 {{ partial "sidebar/index.html" . }}

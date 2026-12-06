@@ -1,4 +1,4 @@
-var cacheName = 'Noise导航-2.9-20261128';
+var cacheName = 'Noise导航-2.9-20261206';
 var IMAGE_CACHE_MAX_ENTRIES = 2000;
 
 function withScope(path) {
@@ -84,7 +84,7 @@ self.addEventListener('fetch', function(event) {
   // 接口请求：网络优先，保证热门排行等数据实时（失败时回退缓存）
   if (isApiRequest(request)) {
     event.respondWith(
-      fetch(request).catch(function() {
+      fetchWithDeadline(request, 5000).catch(function() {
         return matchCache(request).then(function(cached) {
           return cached || Response.error();
         });
@@ -100,7 +100,7 @@ self.addEventListener('fetch', function(event) {
   }
 
   // 静态资源（含跨域图片）：缓存优先，加速加载与图片显示
-  event.respondWith(cacheFirst(request));
+  event.respondWith(cacheFirst(request, event));
 });
 
 function isApiRequest(request) {
@@ -162,29 +162,63 @@ function isCacheableResponse(response) {
   return response.ok || response.type === 'opaque';
 }
 
+function fetchWithDeadline(request, timeoutMs) {
+  var controller = new AbortController();
+  var canCombine = typeof AbortSignal !== 'undefined' && typeof AbortSignal.any === 'function';
+  var signal = canCombine && request.signal ? AbortSignal.any([request.signal, controller.signal]) : controller.signal;
+  var timer;
+  var cancel;
+  var deadline = new Promise(function(resolve, reject) {
+    cancel = function() {
+      reject(new Error('Network request cancelled'));
+      controller.abort();
+    };
+    timer = setTimeout(function() {
+      reject(new Error('Network request timeout'));
+      controller.abort();
+    }, timeoutMs);
+  });
+  if (request.signal) {
+    request.signal.addEventListener('abort', cancel, { once: true });
+    if (request.signal.aborted) cancel();
+  }
+  var forwardAbort = function() { controller.abort(); };
+  if (request.signal && !canCombine) {
+    request.signal.addEventListener('abort', forwardAbort, { once: true });
+  }
+  var network = Promise.resolve().then(function() {
+    return fetch(request, { signal: signal });
+  });
+  return Promise.race([network, deadline]).finally(function() {
+    clearTimeout(timer);
+    if (request.signal) request.signal.removeEventListener('abort', cancel);
+  });
+}
+
 // HTML：网络优先，离线/断网时回退缓存页面
-function networkFirst(request) {
-  return fetch(request).then(function(response) {
+async function networkFirst(request) {
+  var cached = await matchCache(request);
+  try {
+    var response = await fetchWithDeadline(request, cached ? 2500 : 12000);
     if (response && response.ok) {
       // 关键：必须在返回响应给页面的同一同步帧内完成 clone，
       // 一旦返回，页面会立刻消费 body，之后再 clone 会抛 "body is already used"
       var freshClone = response.clone();
       cacheWrite(request, freshClone);
     }
+    if (cached && response.status >= 500) return cached;
     return response;
-  }, function() {
-    return matchCache(request).then(function(cached) {
-      return cached || Response.error();
-    });
-  });
+  } catch (error) {
+    return cached || Response.error();
+  }
 }
 
 // 缓存优先：立即返回缓存，后台静默刷新缓存供下次访问使用
 // 注意：按完整 URL（含 ?v= 版本参数）匹配，构建更新版本号后旧缓存自然失效
-function cacheFirst(request) {
+function cacheFirst(request, event) {
   return matchCache(request).then(function(cachedResponse) {
     if (cachedResponse) {
-      fetch(request).then(function(networkResponse) {
+      var refresh = fetchWithDeadline(request, 12000).then(function(networkResponse) {
         if (isCacheableResponse(networkResponse)) {
           // 同步帧内 clone（原因同 networkFirst）
           var staleClone = networkResponse.clone();
@@ -192,9 +226,10 @@ function cacheFirst(request) {
         }
       }).catch(function() {
       });
+      if (event) event.waitUntil(refresh);
       return cachedResponse;
     }
-    return fetch(request).then(function(networkResponse) {
+    return fetchWithDeadline(request, 12000).then(function(networkResponse) {
       if (isCacheableResponse(networkResponse)) {
         // 关键：必须在返回响应给页面的同一同步帧内完成 clone，
         // 一旦返回，页面会立刻消费 body，之后再 clone 会抛 "body is already used"

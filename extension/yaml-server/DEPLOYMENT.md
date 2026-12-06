@@ -100,7 +100,7 @@
 
 可选（热门站点点击计数）：
 
-- `HOT_SITES_DATA_FILE`：点击计数 JSON 路径（默认 `yaml-server/hot_site_clicks.json`；容器部署请挂载持久化目录）
+- `HOT_SITES_DATA_FILE`：点击计数 JSON 路径（默认 `${BASE_DIR}/themes/noisedh-nav/static/hot_site_clicks.json`；未设置 `BASE_DIR` 时使用仓库根目录）。显式配置优先；使用默认位置时，整站挂载 `/app/hugo` 即可持久化，无需额外数据卷。
 
 ## 热门站点点击排行 API
 
@@ -115,8 +115,10 @@
 说明：
 
 - 计数在内存中累加，1 秒防抖后以「写临时文件 + rename」方式原子落盘，服务重启自动恢复
+- 首次启动自动创建文件；已有默认文件优先读取，缺失时尝试迁移旧模块目录中的 `hot_site_clicks.json`（保留旧文件），没有旧数据则从零开始。显式配置路径不自动迁移旧文件；损坏的计数文件不会被覆盖，需查看日志、修复并重启
 - 最多跟踪 2000 个 URL，超出后按点击量从低到高淘汰
-- 生产环境务必为计数 JSON 挂载持久化卷，否则容器重建后计数归零
+- 生产环境务必挂载计数所在目录。设置 `BASE_DIR=/app/hugo` 并挂载 `/www/wwwroot/www.noisedh.cn:/app/hugo` 后，宿主机文件为 `/www/wwwroot/www.noisedh.cn/themes/noisedh-nav/static/hot_site_clicks.json`；需更新后端镜像才能采用新默认路径，删除容器或镜像不会删除该挂载文件
+- 发布网站时保留并备份该运行文件；`static` 中的计数会随 Hugo 构建公开（仅网址、次数与更新时间，不含 IP），静态副本随构建更新，实时排行继续使用 API
 
 ## MCP（供 AI 客户端接入）
 
@@ -477,7 +479,7 @@ curl -X POST "http://localhost:8990/api/invalid-links/check" \
 
 ```bash
 cd /Library/Github/noisedh/extension/yaml-server
-IMAGE_TAG=v2.2 IMAGE_NAME=noise233/nav-manage PUSH=1 NO_CACHE=1 sh ./buildx.sh
+IMAGE_TAG=v2.3 IMAGE_NAME=noise233/nav-manage PUSH=1 NO_CACHE=1 sh ./buildx.sh
 ```
 
 不带 Hugo 的轻量版

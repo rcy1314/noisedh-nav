@@ -6,6 +6,7 @@
   <title>文章归档 | {{ .Site.Title }}</title>
   {{ $assetVer := $.Site.Params.assetVersion | default $.Site.Params.assetsVersion | default (now.Unix) }}
   <link rel="icon" href="{{ "/assets/images/favicon4.png" | relURL }}">
+  {{ partial "appearance/index.html" . }}
   <style>
     :root {
       --ndh-page-bg: #ffffff;
@@ -296,7 +297,9 @@
         try {
           if (!event || !event.data) return;
           if (event.origin !== window.location.origin) return;
+          if (event.source !== window.parent) return;
           if (event.data.type !== 'ndh:theme') return;
+          if (window.ndhAppearance) window.ndhAppearance.setPalette(event.data.palette, false);
           applyNight(event.data.night);
         } catch (e) {}
       });

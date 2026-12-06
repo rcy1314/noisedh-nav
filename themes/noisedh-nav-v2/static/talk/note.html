@@ -67,7 +67,11 @@
             }
 
             function syncThemeFromParent() {
-                document.body.classList.remove('theme-dark');
+                const parentDark = getIsDarkFromParent();
+                document.body.classList.toggle('theme-dark', parentDark === null ? getIsDarkFallback() : parentDark);
+                let palette = 'graphite';
+                try { palette = window.parent !== window ? window.parent.document.documentElement.getAttribute('data-ndh-palette') : localStorage.getItem('ndh_palette'); } catch (error) {}
+                document.documentElement.setAttribute('data-ndh-palette', ['graphite', 'mint', 'violet'].includes(palette) ? palette : 'graphite');
             }
 
             function bindParentThemeObserver() {
@@ -99,16 +103,17 @@
                 if (document.visibilityState === 'visible') syncThemeFromParent();
             });
             window.addEventListener('storage', function (e) {
-                if (e && (e.key === 'night' || e.key === 'darkMode')) syncThemeFromParent();
+                if (e && (e.key === 'night' || e.key === 'darkMode' || e.key === 'ndh_palette')) syncThemeFromParent();
             });
 
             window.addEventListener('message', function (e) {
                 try {
                     if (!e || !e.data) return;
                     if (e.origin && e.origin !== window.location.origin) return;
+                    if (e.source !== window.parent) return;
                     const data = e.data;
                     if (data && data.type === 'ndh:theme') {
-                        document.body.classList.remove('theme-dark');
+                        syncThemeFromParent();
                         return;
                     }
                 } catch (err) {

@@ -440,7 +440,7 @@ body.io-black-mode .large-text {
             background: linear-gradient(180deg, rgba(214, 233, 255, 0.96), rgba(170, 210, 255, 0.92));
             color: #182039;
             cursor: pointer;
-            transition: all .2s ease;
+            transition: background-color .12s ease, border-color .12s ease, color .12s ease;
             -webkit-tap-highlight-color: transparent;
             display: inline-flex;
             align-items: center;
@@ -461,7 +461,7 @@ body.io-black-mode .large-text {
             border-radius: 999px;
             background: linear-gradient(135deg, #ffcf63 0%, #ffe59f 100%);
             box-shadow: 0 0 0 3px rgba(255, 214, 114, .2);
-            animation: toggleDotPulse 1.4s ease-in-out infinite;
+            animation: none;
             flex: none;
         }
         .card-list-toggle-btn .toggle-label {
@@ -473,7 +473,7 @@ body.io-black-mode .large-text {
             border-right: 2px solid currentColor;
             border-bottom: 2px solid currentColor;
             transform: rotate(45deg);
-            transition: transform .2s ease;
+            transition: transform .12s ease;
             flex: none;
             margin-left: 2px;
         }
@@ -689,6 +689,7 @@ body.io-black-mode .large-text {
 
     {{ range $i, $cat := .Site.Data.webstack }}
         {{ $isHot := and $hotEnabled (eq $cat.taxonomy $hotTaxonomy) }}
+        {{ $links := $cat.links }}
         <div class="category-block mb-4{{ if $isHot }} hot-sites-block{{ end }}"{{ if $isHot }} data-hot-sites="true" data-hot-limit="{{ $hotLimit }}" data-hot-storage-key="{{ $hotStorageKey }}" data-hot-api="{{ $hotApi }}" data-hot-defaults='{{ $hotDefaults | jsonify }}'{{ end }} data-sort-key="{{ $cat.taxonomy }}" data-sort-storage-key="{{ $sortStorageKey }}" id="{{ if (and (isset $cat "list") (gt (len (default (slice) $cat.list)) 0)) }}{{ range first 1 $cat.list }}{{ md5 .term }}{{ end }}{{ else }}{{ md5 $cat.taxonomy }}{{ end }}">
             <div class="category-title">
                 {{ if $cat.icon }}<i class="{{ $cat.icon }} icon-fw icon-lg"></i>{{ end }}
@@ -815,7 +816,7 @@ body.io-black-mode .large-text {
                 {{ end }}
             {{ else }}
                 <div class="row card-list" data-collapse-limit="{{ if $isHot }}{{ $hotCollapseLimit }}{{ else }}{{ $collapseLimit }}{{ end }}">
-                    {{ range $cat.links }}
+                    {{ range $links }}
                     {{ $customLogo := "" }}
                     {{ if .logo }}
                         {{ if or (hasPrefix .logo "http") (hasPrefix .logo "data:") }}
@@ -1469,7 +1470,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const cachedPrimary = readSuccessCache(primary);
         [cachedPrimary, primary, ...fallbacks].forEach(item => {
             const normalized = normalizeUrl(item);
-            if (!normalized || seen.has(normalized)) return;
+            if (!normalized || seen.has(normalized) || isUrlFailed(normalized) || isDomainBlocked(normalized)) return;
             seen.add(normalized);
             merged.push(normalized);
         });
@@ -1513,87 +1514,103 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function loadImage(img) {
-        if (img._loaded || img._loading) return;
+        if (!img || img._loaded) return Promise.resolve();
+        if (img._loadPromise) return img._loadPromise;
         setDefaultLogoIfNeeded(img);
         const primary = normalizeUrl(img.dataset.src || '');
         const candidates = buildCandidateList(img);
         if (!candidates.length) {
             img._loaded = true;
             img.removeAttribute('data-src');
-            return;
+            return Promise.resolve();
         }
         img._loading = true;
         let index = 0;
+        let attempts = 0;
+        let finished = false;
+        let probe = null;
+        let attemptTimer = 0;
+        let totalTimer = 0;
+        let resolveLoading;
+        const loading = new Promise(resolve => { resolveLoading = resolve; });
+        img._loadPromise = loading;
         const defaultLogo = img.dataset.default || "{{ $defaultLogo }}";
-        const cleanup = function() {
-            img._loading = false;
-            img.onload = null;
-            img.onerror = null;
+        const stopAttempt = function() {
+            window.clearTimeout(attemptTimer);
+            if (!probe) return;
+            probe.onload = null;
+            probe.onerror = null;
+            probe.removeAttribute('src');
+            probe = null;
         };
-        const doneAsDefault = function() {
-            img.src = defaultLogo;
-            img.classList.add('img-placeholder');
+        const finish = function(resolvedUrl) {
+            if (finished) return;
+            finished = true;
+            stopAttempt();
+            window.clearTimeout(totalTimer);
+            img.src = resolvedUrl || defaultLogo;
+            if (resolvedUrl) {
+                img.classList.remove('img-placeholder');
+                if (primary) writeSuccessCache(primary, resolvedUrl);
+                clearFailure(resolvedUrl);
+            } else {
+                img.fetchPriority = 'low';
+                img.classList.add('img-placeholder');
+            }
+            img._loading = false;
             img._loaded = true;
             img.removeAttribute('data-src');
-            cleanup();
+            img._loadPromise = null;
+            resolveLoading();
         };
         const tryNext = function() {
-            if (index >= candidates.length) {
-                doneAsDefault();
+            stopAttempt();
+            if (finished) return;
+            if (index >= candidates.length || attempts >= 2) {
+                finish();
                 return;
             }
             const current = normalizeUrl(candidates[index++]);
-            if (!current) {
+            if (!current || isUrlFailed(current) || isDomainBlocked(current)) {
                 tryNext();
                 return;
             }
-            img.onload = function() {
-                if (imageLooksBlank(img)) {
-                    markFailure(current);
-                    tryNext();
-                    return;
-                }
-                img._loaded = true;
-                img.removeAttribute('data-src');
-                // 记录最终可用的 logo 地址：下次访问直接命中缓存，跳过整条兜底探测链
-                if (primary) {
-                    writeSuccessCache(primary, current);
-                }
-                clearFailure(current);
-                if (primary) {
-                    clearFailure(primary);
-                }
-                cleanup();
-            };
-            img.onerror = function() {
+            attempts += 1;
+            const candidate = new Image();
+            probe = candidate;
+            const fail = function() {
+                if (finished || probe !== candidate) return;
                 markFailure(current);
                 tryNext();
             };
-            img.src = current;
+            candidate.onload = function() {
+                if (finished || probe !== candidate) return;
+                if (imageLooksBlank(candidate)) fail();
+                else finish(current);
+            };
+            candidate.onerror = fail;
+            candidate.decoding = 'async';
+            const collapsed = img.closest('.card-list-collapsible:not(.is-expanded) .is-collapsed-item');
+            const rect = collapsed ? null : img.getBoundingClientRect();
+            const visible = rect && rect.width > 0 && rect.height > 0 && rect.bottom > 0 &&
+                rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
+            candidate.fetchPriority = visible && current !== normalizeUrl(defaultLogo) ? 'auto' : 'low';
+            attemptTimer = window.setTimeout(fail, 3000);
+            candidate.src = current;
         };
+        totalTimer = window.setTimeout(function() {
+            if (probe) markFailure(probe.src);
+            finish();
+        }, 6000);
         tryNext();
+        return loading;
     }
 
     // 供动态插入的卡片（如热门站点自动补位）复用同一套 logo 回退逻辑
     window.__navLoadImage = loadImage;
 
     function loadImagePromise(img) {
-        return new Promise((resolve) => {
-            if (!img || img._loaded) {
-                resolve();
-                return;
-            }
-            let settled = false;
-            const done = function() {
-                if (settled) return;
-                settled = true;
-                resolve();
-            };
-            img.addEventListener('load', done, { once: true });
-            img.addEventListener('error', done, { once: true });
-            loadImage(img);
-            window.setTimeout(done, 3500);
-        });
+        return loadImage(img);
     }
 
     const queuedImages = new Set();
@@ -1815,10 +1832,20 @@ document.addEventListener('DOMContentLoaded', function() {
             window.removeEventListener('scroll', onChange);
             currentAnchor = null;
         }
-        function onChange(){ if (currentAnchor) position(currentAnchor); }
-        document.querySelectorAll('a.card.no-c.mb-4[data-desc]').forEach(a => {
-            a.addEventListener('mouseenter', () => show(a));
-            a.addEventListener('mouseleave', hide);
+        function onChange(){
+            if (!currentAnchor) return;
+            if (!currentAnchor.isConnected || !currentAnchor.getClientRects().length) hide();
+            else position(currentAnchor);
+        }
+        // Two delegated listeners cover the full catalog and rebuilt hot cards.
+        const content = document.getElementById('content');
+        function isWithin(anchor, target){ return target instanceof Node && anchor.contains(target); }
+        content.addEventListener('mouseover', event => {
+            const anchor = event.target.closest('a.card.no-c.mb-4[data-desc]');
+            if (anchor && !isWithin(anchor, event.relatedTarget)) show(anchor);
+        });
+        content.addEventListener('mouseout', event => {
+            if (currentAnchor && isWithin(currentAnchor, event.target) && !isWithin(currentAnchor, event.relatedTarget)) hide();
         });
     })();
 });

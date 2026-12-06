@@ -14,3 +14,5 @@ pnpm-debug.log
 
 *.tgz
 *.log
+hot_site_clicks.json
+hot_site_clicks.json.tmp

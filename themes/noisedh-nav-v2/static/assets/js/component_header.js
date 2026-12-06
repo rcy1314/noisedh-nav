@@ -1,5 +1,6 @@
 // 网站问候与统计
 document.addEventListener("DOMContentLoaded", function () {
+    initializeRandomBrowse();
     // 网站问候
     const weekday = ["周日", "周一", "周二", "周三", "周四", "周五", "周六"];
     const today = new Date();
@@ -21,6 +22,22 @@ document.addEventListener("DOMContentLoaded", function () {
         dateDiv.id = 'date';
         dateDiv.textContent = '今天是:' + date;
         lbl.appendChild(dateDiv);
+        lbl.setAttribute('aria-busy', 'false');
+    }
+
+    const orbit = document.querySelector('.hero-cover-orbit-text');
+    if (orbit) {
+        let inView = true;
+        const updateOrbit = () => orbit.classList.toggle('is-orbit-visible', inView && !document.hidden);
+        if ('IntersectionObserver' in window) {
+            const observer = new IntersectionObserver(entries => {
+                inView = entries[0].isIntersecting;
+                updateOrbit();
+            });
+            observer.observe(orbit);
+        }
+        document.addEventListener('visibilitychange', updateOrbit);
+        updateOrbit();
     }
 
     // 网站统计API软编码
@@ -67,20 +84,24 @@ document.addEventListener("DOMContentLoaded", function () {
     fetchRecentSites();
 
     // 搜索模块事件绑定
-    const searchInput = document.getElementById('search-input');
-    const searchButton = document.getElementById('search-button');
-    const searchResults = document.getElementById('search-results');
-    const overlay = document.getElementById('overlay');
+    const searchInput = document.getElementById('ndh-header-search-input');
+    const searchButton = document.getElementById('ndh-header-search-button');
+    const searchResults = document.getElementById('ndh-header-search-results');
+    const overlay = document.getElementById('ndh-header-search-overlay');
     let resultsHeader = null;
     if (searchResults) {
         resultsHeader = searchResults.querySelector('.results-header');
     }
 
     if (searchButton && searchInput) {
-        searchButton.addEventListener('click', performSearch);
+        searchButton.addEventListener('click', function (event) {
+            event.preventDefault();
+            window.ndhHeaderSearch();
+        });
         searchInput.addEventListener('keydown', function (e) {
             if (e.key === 'Enter') {
-                performSearch();
+                e.preventDefault();
+                window.ndhHeaderSearch();
             }
         });
     }
@@ -99,6 +120,45 @@ document.addEventListener("DOMContentLoaded", function () {
         }
     }, 60000);
 });
+
+function initializeRandomBrowse() {
+    const button = document.querySelector('[data-random-site]');
+    if (!button) return;
+
+    let candidates = null;
+    let previousIndex = -1;
+    button.disabled = false;
+    button.addEventListener('click', function () {
+        if (!candidates) {
+            const unique = new Map();
+            document.querySelectorAll('.category-block .url-card a.togo').forEach(function (link) {
+                try {
+                    const url = new URL(link.getAttribute('href'));
+                    if (!/^https?:$/.test(url.protocol) || url.username || url.password) return;
+                    const card = link.closest('.url-card');
+                    const redirectLink = card && card.querySelector('a.card[href*="redirect.html?url="]');
+                    if (redirectLink) unique.set(url.href, redirectLink);
+                } catch (error) {}
+            });
+            candidates = Array.from(unique.values());
+        }
+
+        if (!candidates.length) {
+            button.disabled = true;
+            button.title = '暂无可浏览的网站';
+            return;
+        }
+
+        const skipPrevious = candidates.length > 1 && previousIndex >= 0;
+        let index = Math.floor(Math.random() * (candidates.length - (skipPrevious ? 1 : 0)));
+        if (skipPrevious && index >= previousIndex) index += 1;
+        previousIndex = index;
+        const link = candidates[index];
+        link.relList.add('noopener');
+        link.relList.add('noreferrer');
+        link.click();
+    });
+}
 
 // --- 最近收录网站相关 ---
 function buildNoCacheUrl(rawUrl) {
@@ -133,15 +193,23 @@ function safeExternalHref(rawUrl) {
     }
 }
 
-async function fetchWithTimeout(url, options, timeoutMs) {
+async function fetchJsonWithTimeout(url, options, timeoutMs) {
     const controller = new AbortController();
     const ms = Number.isFinite(timeoutMs) && timeoutMs > 0 ? timeoutMs : 1500;
-    const timer = setTimeout(function () {
-        try { controller.abort(); } catch (e) {}
-    }, ms);
+    let timer;
+    const deadline = new Promise((resolve, reject) => {
+        timer = setTimeout(function () {
+            reject(new Error('请求超时'));
+            controller.abort();
+        }, ms);
+    });
     try {
         const opts = Object.assign({}, options || {}, { signal: controller.signal });
-        return await fetch(url, opts);
+        const request = fetch(url, opts).then(response => {
+            if (!response.ok) throw new Error('网络响应不正常: ' + response.status);
+            return response.json();
+        });
+        return await Promise.race([request, deadline]);
     } finally {
         clearTimeout(timer);
     }
@@ -178,43 +246,33 @@ async function fetchRecentSites() {
     const recentSitesElement = document.getElementById('recent-sites');
     if (!siteListElement || !titleElement || !recentSitesElement) return;
 
-    const cachedData = localStorage.getItem('recentSites');
-    const cachedTime = localStorage.getItem('recentSitesTimestamp');
+    let cachedData = null;
     let hasRenderedCache = false;
-    if (cachedData && cachedTime) {
-        try {
+    try {
+        cachedData = localStorage.getItem('recentSites');
+        const cachedTime = localStorage.getItem('recentSitesTimestamp');
+        if (cachedData && cachedTime) {
             displaySites(JSON.parse(cachedData));
             hasRenderedCache = true;
-        } catch (e) {
-            hasRenderedCache = false;
         }
+    } catch (e) {
+        hasRenderedCache = false;
     }
 
     try {
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), 5000);
         const recentSitesApi = window.CONFIG && window.CONFIG.recentSitesApi ? window.CONFIG.recentSitesApi : 'https://extension.noisework.cn/api/notifications';
-        const response = await fetch(buildNoCacheUrl(recentSitesApi), {
-            signal: controller.signal,
-            cache: 'no-store'
-        });
-        clearTimeout(timeoutId);
-
-        if (!response.ok) {
-            throw new Error('网络响应不正常: ' + response.status);
-        }
-
-        const data = await response.json();
+        const data = await fetchJsonWithTimeout(buildNoCacheUrl(recentSitesApi), { cache: 'no-store' }, 5000);
         const nextCache = JSON.stringify(data);
-        if (!cachedData || cachedData !== nextCache) {
+        if (!hasRenderedCache || cachedData !== nextCache) {
             displaySites(data);
         }
-        localStorage.setItem('recentSites', nextCache);
-        localStorage.setItem('recentSitesTimestamp', Date.now());
+        try {
+            localStorage.setItem('recentSites', nextCache);
+            localStorage.setItem('recentSitesTimestamp', Date.now());
+        } catch (e) {}
     } catch (error) {
         if (!hasRenderedCache) {
-            if (titleElement) titleElement.style.display = 'none';
-            if (recentSitesElement) recentSitesElement.style.display = 'none';
+            displaySites({ message: '最近收录加载失败，请稍后刷新重试' });
         }
     }
 }
@@ -224,13 +282,18 @@ function displaySites(data) {
     const titleElement = document.getElementById('recent-sites-title');
     const recentSitesElement = document.getElementById('recent-sites');
     if (!siteListElement || !titleElement || !recentSitesElement) return;
+    if (!Array.isArray(data) && !(data && typeof data.message === 'string' && data.message)) {
+        throw new TypeError('Invalid recent sites response');
+    }
+    stopScrolling(siteListElement);
     siteListElement.innerHTML = '';
-    siteListElement.dataset.scrolling = '';
     siteListElement.scrollTop = 0;
+    recentSitesElement.setAttribute('aria-busy', 'false');
 
-    if (data.message) {
+    if (data.message || !data.length) {
         const messageItem = document.createElement('li');
-        messageItem.textContent = data.message;
+        messageItem.setAttribute('role', 'status');
+        messageItem.textContent = data.message || '暂无最近收录的站点';
         siteListElement.appendChild(messageItem);
         titleElement.style.display = '';
         recentSitesElement.style.display = '';
@@ -250,7 +313,9 @@ function displaySites(data) {
         link.rel = 'noopener noreferrer';
         link.textContent = String((site && site.url) ? site.url : '');
 
-        const sep = document.createTextNode('：');
+        const sep = document.createElement('span');
+        sep.className = 'recent-site-separator';
+        sep.textContent = '：';
 
         const desc = document.createElement('span');
         desc.className = 'description';
@@ -268,34 +333,145 @@ function displaySites(data) {
     startScrolling(siteListElement);
 }
 
+const recentSiteScrollers = new WeakMap();
+
+function stopScrolling(element) {
+    const stop = recentSiteScrollers.get(element);
+    if (stop) stop();
+}
+
 function startScrolling(element) {
-    if (!element || element.dataset.scrolling === 'true') return;
-    const scrollHeight = element.scrollHeight;
-    const visibleHeight = element.clientHeight;
-    const maxScrollTop = Math.max(0, scrollHeight - visibleHeight);
-    let scrollTop = 0;
-    const reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-    if (reduceMotion || scrollHeight <= visibleHeight + 4) return;
-    element.dataset.scrolling = 'true';
-    let lastFrameTime = 0;
-    function scroll(now) {
-        if (document.visibilityState !== 'visible') {
-            requestAnimationFrame(scroll);
-            return;
-        }
-        if (now - lastFrameTime < 42) {
-            requestAnimationFrame(scroll);
-            return;
-        }
-        lastFrameTime = now;
-        scrollTop += 0.3;
-        if (scrollTop >= maxScrollTop) {
-            scrollTop = 0;
-        }
-        element.scrollTop = scrollTop;
-        requestAnimationFrame(scroll);
+    if (!element) return;
+    stopScrolling(element);
+    const motion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)');
+    if (motion && motion.matches) return;
+    const originals = Array.from(element.children);
+    if (!originals.length) return;
+
+    let copies = [];
+    let loopHeight = 0;
+    let frameId = 0;
+    let lastTime = null;
+    let position = element.scrollTop;
+    let writtenTop = position;
+    let pauseUntil = 0;
+    let hovered = false;
+    let pressed = false;
+    let touching = false;
+    let focused = false;
+    let stopped = false;
+    let observer = null;
+    const removers = [];
+
+    function listen(target, type, listener) {
+        target.addEventListener(type, listener, { passive: true });
+        removers.push(() => target.removeEventListener(type, listener));
     }
-    requestAnimationFrame(scroll);
+
+    function pause() {
+        pauseUntil = performance.now() + 3000;
+        position = element.scrollTop;
+        writtenTop = position;
+    }
+
+    function removeCopies() {
+        copies.forEach(copy => copy.remove());
+        copies = [];
+        loopHeight = 0;
+    }
+
+    function refresh() {
+        if (stopped) return;
+        const height = element.clientHeight;
+        if (!height) return;
+        if (copies.length) {
+            loopHeight = copies[0].offsetTop - originals[0].offsetTop;
+            if (loopHeight <= height + 4) {
+                cancelAnimationFrame(frameId);
+                frameId = 0;
+                removeCopies();
+                element.dataset.scrolling = '';
+                return;
+            }
+        } else {
+            if (element.scrollHeight <= height + 4) return;
+            copies = originals.map(original => {
+                const copy = original.cloneNode(true);
+                copy.setAttribute('aria-hidden', 'true');
+                copy.setAttribute('data-recent-copy', 'true');
+                copy.querySelectorAll('a, button, input, [tabindex]').forEach(node => node.setAttribute('tabindex', '-1'));
+                element.appendChild(copy);
+                return copy;
+            });
+            loopHeight = copies[0].offsetTop - originals[0].offsetTop;
+        }
+        copies.forEach((copy, index) => {
+            copy.style.transform = window.getComputedStyle(originals[index]).transform;
+        });
+        if (loopHeight > 0 && !frameId) {
+            element.dataset.scrolling = 'true';
+            lastTime = null;
+            frameId = requestAnimationFrame(scroll);
+        }
+    }
+
+    function scroll(now) {
+        frameId = 0;
+        if (stopped) return;
+        if (!element.isConnected) {
+            stopScrolling(element);
+            return;
+        }
+        const elapsed = lastTime === null ? 0 : Math.min(100, now - lastTime);
+        lastTime = now;
+        if (Math.abs(element.scrollTop - writtenTop) > 1) pause();
+        if (document.visibilityState === 'visible' && element.clientHeight > 0 &&
+            !hovered && !pressed && !touching && !focused && now >= pauseUntil) {
+            position = (position + elapsed * 0.018) % loopHeight;
+            element.scrollTop = position;
+            writtenTop = element.scrollTop;
+        } else {
+            position = element.scrollTop;
+            writtenTop = position;
+        }
+        frameId = requestAnimationFrame(scroll);
+    }
+
+    listen(element, 'wheel', pause);
+    listen(element, 'keydown', () => { focused = true; pause(); });
+    listen(element, 'scroll', () => {
+        if (Math.abs(element.scrollTop - writtenTop) > 1) pause();
+    });
+    listen(element, 'pointerenter', event => { if (event.pointerType !== 'touch') hovered = true; });
+    listen(element, 'pointerleave', () => { hovered = false; pause(); });
+    listen(element, 'pointerdown', () => { pressed = true; focused = false; pause(); });
+    listen(window, 'pointerup', () => { if (pressed) { pressed = false; pause(); } });
+    listen(window, 'pointercancel', () => { pressed = false; pause(); });
+    listen(element, 'touchstart', () => { touching = true; pause(); });
+    listen(element, 'touchend', () => { touching = false; pause(); });
+    listen(element, 'touchcancel', () => { touching = false; pressed = false; pause(); });
+    listen(element, 'focusin', event => {
+        focused = !event.target || !event.target.matches || event.target.matches(':focus-visible');
+        pause();
+    });
+    listen(element, 'focusout', event => { focused = focused && element.contains(event.relatedTarget); pause(); });
+    listen(window, 'resize', refresh);
+
+    recentSiteScrollers.set(element, () => {
+        stopped = true;
+        cancelAnimationFrame(frameId);
+        if (observer) observer.disconnect();
+        removers.forEach(remove => remove());
+        removeCopies();
+        element.dataset.scrolling = '';
+        recentSiteScrollers.delete(element);
+    });
+    if (typeof ResizeObserver === 'function') {
+        observer = new ResizeObserver(refresh);
+        observer.observe(element);
+        originals.forEach(original => observer.observe(original));
+    }
+    refresh();
 }
 
 // --- 本地搜索相关 ---
@@ -359,9 +535,7 @@ async function fetchLocalSearchIndexFromFiles() {
         if (!url || seen.has(url)) continue;
         seen.add(url);
         try {
-            const resp = await fetch(url, { cache: 'no-store' });
-            if (!resp.ok) continue;
-            const parsed = coerceSearchIndexPayload(await resp.json());
+            const parsed = coerceSearchIndexPayload(await fetchJsonWithTimeout(url, { cache: 'no-store' }, 5000));
             if (Array.isArray(parsed) && parsed.length) {
                 return parsed;
             }
@@ -386,32 +560,30 @@ function ensureLocalSearchIndexScript() {
     _localSearchIndexScriptPromise = new Promise(function (resolve) {
         const scriptUrl = window.CONFIG && window.CONFIG.searchIndexScriptUrl ? String(window.CONFIG.searchIndexScriptUrl) : 'search-index.js';
         const existingScript = document.getElementById('header-search-index-js');
+        if (existingScript) existingScript.remove();
+
+        const script = document.createElement('script');
+        let settled = false;
+        const timeout = setTimeout(finish, 5000);
 
         function finish() {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timeout);
+            script.onload = null;
+            script.onerror = null;
             const loadedIndex = readLocalSearchIndexFromDom();
+            if (!Array.isArray(loadedIndex) || !loadedIndex.length) {
+                script.remove();
+            }
             resolve(Array.isArray(loadedIndex) ? loadedIndex : []);
         }
 
-        if (existingScript) {
-            if (Array.isArray(window.__HEADER_SEARCH_INDEX__) && window.__HEADER_SEARCH_INDEX__.length) {
-                finish();
-                return;
-            }
-            existingScript.addEventListener('load', finish, { once: true });
-            existingScript.addEventListener('error', function () {
-                resolve([]);
-            }, { once: true });
-            return;
-        }
-
-        const script = document.createElement('script');
         script.id = 'header-search-index-js';
         script.src = scriptUrl;
         script.async = false;
         script.onload = finish;
-        script.onerror = function () {
-            resolve([]);
-        };
+        script.onerror = finish;
         document.head.appendChild(script);
     }).finally(function () {
         _localSearchIndexScriptPromise = null;
@@ -433,10 +605,13 @@ async function ensureLocalSearchIndex() {
         }
 
         _localSearchIndex = Array.isArray(index) ? index : [];
-        _localSearchIndexLoaded = true;
-        _localSearchIndexLoadPromise = null;
+        // 空索引可能只是一次网络/脚本加载失败，不要把失败结果缓存成“已加载”，
+        // 否则后续输入任何关键词都会直接返回空结果且永远不再重试。
+        _localSearchIndexLoaded = _localSearchIndex.length > 0;
         return _localSearchIndex;
-    })();
+    })().finally(function () {
+        _localSearchIndexLoadPromise = null;
+    });
     return _localSearchIndexLoadPromise;
 }
 
@@ -450,10 +625,17 @@ function normalizeSearchField(value) {
     return value == null ? '' : String(value);
 }
 
-function normalizeSearchQuery(keyword) {
-    let query = String(keyword || '')
+function compactSearchText(value) {
+    return normalizeSearchField(value)
         .toLowerCase()
-        .replace(/[，,。.;；、/|]+/g, ' ')
+        .replace(/[\s\-_./\\,，。！？!？:：;；、/|()[\]{}<>《》“”‘’]+/g, '');
+}
+
+function normalizeSearchQuery(keyword) {
+    let query = normalizeSearchField(keyword)
+        .toLowerCase()
+        .replace(/[，,。；、/|]+/g, ' ')
+        .replace(/[.!?！？，,;；:：]+/g, ' ')
         .replace(/\s+/g, ' ')
         .trim();
     if (!query) return '';
@@ -496,73 +678,92 @@ function extractSearchTerms(keyword) {
 function doLocalSearch(keyword) {
     if (!_localSearchIndex || !_localSearchIndex.length) return [];
 
-    const terms = extractSearchTerms(keyword);
-    if (!terms.length) return [];
+    var normalized = normalizeSearchQuery(keyword);
+    var queryParts = normalized.split(/\s+/).filter(Boolean);
+    if (!queryParts.length) return [];
 
-    const results = [];
+    var allMatches = [];
+    var anyMatches = [];
 
-    for (let i = 0; i < _localSearchIndex.length; i++) {
-        const item = _localSearchIndex[i];
-        const titleValue = normalizeSearchField(item.title);
-        const descValue = normalizeSearchField(item.description);
-        const taxonomyValue = normalizeSearchField(item.taxonomy);
-        const termValue = normalizeSearchField(item.term);
-        const urlValue = normalizeSearchField(item.url);
-        const title = titleValue.toLowerCase();
-        const desc = descValue.toLowerCase();
-        const taxonomy = taxonomyValue.toLowerCase();
-        const term = termValue.toLowerCase();
-        const url = urlValue.toLowerCase();
-        
-        let score = 0;
-        for (let t = 0; t < terms.length; t++) {
-            const q = terms[t];
-            if (!q) continue;
-            let matched = false;
-            if (title.includes(q)) {
-                score += title === q ? 18 : 10;
-                matched = true;
-            }
-            if (term.includes(q)) {
-                score += term === q ? 10 : 6;
-                matched = true;
-            }
-            if (taxonomy.includes(q)) {
-                score += taxonomy === q ? 9 : 5;
-                matched = true;
-            }
-            if (desc.includes(q)) {
-                score += 3;
-                matched = true;
-            }
-            if (url.includes(q)) {
-                score += 1;
-                matched = true;
-            }
-            if (!matched) score -= 1;
-        }
+    for (var i = 0; i < _localSearchIndex.length; i++) {
+        var item = _localSearchIndex[i] || {};
+        var titleValue = normalizeSearchField(item.title);
+        var descValue = normalizeSearchField(item.description);
+        var taxonomyValue = normalizeSearchField(item.taxonomy);
+        var termValue = normalizeSearchField(item.term);
+        var urlValue = normalizeSearchField(item.url);
+        var fields = [titleValue, taxonomyValue, termValue, descValue, urlValue];
+        var lowerFields = fields.map(function (value) { return value.toLowerCase(); });
+        var compactFields = fields.map(compactSearchText);
+        var score = 0;
+        var matchedCount = 0;
 
-        if (score > 0) {
-            results.push({
-                _score: score,
-                title: titleValue,
-                url: urlValue,
-                description: descValue,
-                taxonomy: taxonomyValue,
-                term: termValue
-            });
-        }
+        queryParts.forEach(function (part) {
+            var q = part.toLowerCase();
+            var compactQ = compactSearchText(part);
+            if (!compactQ) return;
+
+            var matched = false;
+            if (lowerFields[0].includes(q)) {
+                score += lowerFields[0] === q ? 40 : 24;
+                matched = true;
+            }
+            if (lowerFields[1].includes(q)) {
+                score += 16;
+                matched = true;
+            }
+            if (lowerFields[2].includes(q)) {
+                score += 18;
+                matched = true;
+            }
+            if (lowerFields[3].includes(q)) {
+                score += 8;
+                matched = true;
+            }
+            if (lowerFields[4].includes(q)) {
+                score += 5;
+                matched = true;
+            }
+
+            // 对 URL、中文标点、带空格的中英文混排再做一次紧凑字段匹配。
+            if (!matched && compactQ.length > 0) {
+                for (var f = 0; f < compactFields.length; f++) {
+                    if (compactFields[f].includes(compactQ)) {
+                        score += f === 0 ? 20 : f === 4 ? 5 : 8;
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            if (matched) matchedCount += 1;
+        });
+
+        if (!matchedCount) continue;
+        var result = {
+            _score: score + (matchedCount === queryParts.length ? 20 : 0),
+            _matchedCount: matchedCount,
+            title: titleValue,
+            url: urlValue,
+            description: descValue,
+            taxonomy: taxonomyValue,
+            term: termValue
+        };
+        anyMatches.push(result);
+        if (matchedCount === queryParts.length) allMatches.push(result);
     }
 
-    results.sort((a, b) => b._score - a._score);
+    var results = allMatches.length ? allMatches : anyMatches;
+    results.sort(function (a, b) {
+        return b._matchedCount - a._matchedCount || b._score - a._score;
+    });
     return results;
 }
 
-// --- 搜索相关 ---
+// --- 顶部搜索相关 ---
 async function performSearch() {
-    const searchInput = document.getElementById('search-input');
-    const searchResults = document.getElementById('search-results');
-    const overlay = document.getElementById('overlay');
+    const searchInput = document.getElementById('ndh-header-search-input');
+    const searchResults = document.getElementById('ndh-header-search-results');
+    const overlay = document.getElementById('ndh-header-search-overlay');
     const resultsHeader = searchResults ? searchResults.querySelector('.results-header') : null;
     if (!searchInput || !searchResults) return;
     
@@ -579,38 +780,92 @@ async function performSearch() {
 }
 
 if (typeof window !== 'undefined') {
+    // 顶部搜索使用独立入口，避免被页面其他搜索脚本覆盖；保留 performSearch 兼容旧调用。
+    window.ndhHeaderSearch = performSearch;
     window.performSearch = performSearch;
+    window.syncHeaderColumnHeights = syncHeaderColumnHeights;
+}
+
+var searchResultsState = {
+    results: [],
+    page: 1,
+    pageSize: 8
+};
+
+function renderSearchResultsPage(searchResults, resultsHeader) {
+    if (!searchResults) return;
+    var list = searchResults.querySelector('.ndh-results-list');
+    var pages = searchResults.querySelector('.results-pages');
+    if (!list || !pages) return;
+
+    var results = Array.isArray(searchResultsState.results) ? searchResultsState.results : [];
+    var totalPages = Math.max(1, Math.ceil(results.length / searchResultsState.pageSize));
+    searchResultsState.page = Math.min(Math.max(1, searchResultsState.page), totalPages);
+
+    if (resultsHeader) {
+        resultsHeader.textContent = results.length
+            ? ('当前搜索结果如下（' + results.length + '）')
+            : '当前搜索结果如下：';
+        resultsHeader.style.display = 'block';
+    }
+
+    list.innerHTML = '';
+    list.scrollTop = 0;
+    pages.innerHTML = '';
+
+    if (!results.length) {
+        var empty = document.createElement('div');
+        empty.className = 'results-empty';
+        empty.textContent = '未找到相关结果';
+        list.appendChild(empty);
+        return;
+    }
+
+    var start = (searchResultsState.page - 1) * searchResultsState.pageSize;
+    results.slice(start, start + searchResultsState.pageSize).forEach(function (result) {
+        var div = document.createElement('div');
+        div.classList.add('result-item');
+        var meta = [result.taxonomy, result.term].filter(Boolean).join(' / ');
+        div.innerHTML = `
+            <div class="result-title">${escapeHeaderHtml(result.title || '未命名')}${meta ? `<span class="result-meta">${escapeHeaderHtml(meta)}</span>` : ''}</div>
+            <div class="result-url"><a href="${escapeHeaderHtml(safeExternalHref(result.url || '#'))}" target="_blank" rel="noopener noreferrer">${escapeHeaderHtml(result.url || '#')}</a></div>
+            <div class="result-description">${escapeHeaderHtml(result.description || '无描述')}</div>
+        `;
+        list.appendChild(div);
+    });
+
+    if (totalPages > 1) {
+        var previous = document.createElement('button');
+        previous.type = 'button';
+        previous.className = 'results-page-button';
+        previous.textContent = '上一页';
+        previous.disabled = searchResultsState.page === 1;
+        previous.addEventListener('click', function () {
+            searchResultsState.page -= 1;
+            renderSearchResultsPage(searchResults, resultsHeader);
+        });
+        pages.appendChild(previous);
+
+        var next = document.createElement('button');
+        next.type = 'button';
+        next.className = 'results-page-button';
+        next.textContent = '下一页';
+        next.disabled = searchResultsState.page === totalPages;
+        next.addEventListener('click', function () {
+            searchResultsState.page += 1;
+            renderSearchResultsPage(searchResults, resultsHeader);
+        });
+        pages.appendChild(next);
+    }
 }
 
 function displaySearchResults(results, searchResults, overlay, resultsHeader) {
     if (!searchResults) return;
-    searchResults.innerHTML = '';
-    if (resultsHeader) {
-        if (Array.isArray(results)) {
-            resultsHeader.textContent = results.length ? ('当前搜索结果如下（' + results.length + '）') : '当前搜索结果如下：';
-        }
-        resultsHeader.style.display = "block";
-        searchResults.appendChild(resultsHeader);
-    }
-    if (Array.isArray(results) && results.length > 0) {
-        results.forEach(result => {
-            const div = document.createElement('div');
-            div.classList.add('result-item');
-            const meta = [result.taxonomy, result.term].filter(Boolean).join(' / ');
-            div.innerHTML = `
-                <div class="result-title">${escapeHeaderHtml(result.title || '未命名')}${meta ? `<span style="font-size:11px;opacity:0.65;margin-left:6px;">${escapeHeaderHtml(meta)}</span>` : ''}</div>
-                <div class="result-url"><a href="${escapeHeaderHtml(safeExternalHref(result.url || '#'))}" target="_blank" rel="noopener noreferrer">${escapeHeaderHtml(result.url || '#')}</a></div>
-                <div class="result-description">${escapeHeaderHtml(result.description || '无描述')}</div>
-            `;
-            searchResults.appendChild(div);
-        });
-    } else {
-        const div = document.createElement('div');
-        div.textContent = "未找到相关结果";
-        searchResults.appendChild(div);
-    }
-    searchResults.style.display = "flex";
-    if (overlay) overlay.style.display = "block";
+    searchResultsState.results = Array.isArray(results) ? results : [];
+    searchResultsState.page = 1;
+    renderSearchResultsPage(searchResults, resultsHeader);
+    searchResults.style.display = 'flex';
+    if (overlay) overlay.style.display = 'block';
 }
 
 // --- 近期收录弹窗（只保留右上角iziToast）---
@@ -624,9 +879,7 @@ try {
 async function fetchAndShowLatestNotification() {
     try {
         const recentSitesApi = window.CONFIG && window.CONFIG.recentSitesApi ? window.CONFIG.recentSitesApi : 'https://extension.noisework.cn/api/notifications';
-        const response = await fetchWithTimeout(buildNoCacheUrl(recentSitesApi), { cache: 'no-store' }, 1500);
-        if (!response || !response.ok) return;
-        const notifications = await response.json();
+        const notifications = await fetchJsonWithTimeout(buildNoCacheUrl(recentSitesApi), { cache: 'no-store' }, 1500);
 
         const bellIcon = document.getElementById('noisenotification-icon');
         let hasNewNotification = false;
@@ -702,10 +955,19 @@ var headerHeightMutationObserver = null;
 var cachedDefaultSideHeight = 0;
 var cachedDefaultHeaderTopHeight = 0;
 var headerHeightSyncRafId = 0;
-var headerHeightSyncTimerId = 0;
 var archiveScrollLockUntil = 0;
 var archiveScrollProgrammaticUntil = 0;
 var headerHeightMode = '';
+
+// 头部布局断点，与 component_header/index.html 里的样式保持一致：
+// ≥1360px 桌面三栏；600–1359px 且高度 480px 以上为两栏（七寸到十二寸平板、窄窗口）；
+// 其余是手机端的一栏（脚本不介入）。横屏手机宽度有 640–932px，但高度不到 480px，按高度归到手机端。
+function headerLayoutMode() {
+    var width = window.innerWidth;
+    if (width >= 1360) return 'desktop';
+    if (width < 600 || window.innerHeight < 480) return 'mobile';
+    return 'two-column';
+}
 
 function clearHeaderPageHeightStyles(side) {
     if (!side) return;
@@ -720,6 +982,42 @@ function clearHeaderPageHeightStyles(side) {
     });
 }
 
+function clearHeaderAlignStyles(main, side) {
+    var recent = side ? side.querySelector('.header-recent') : null;
+    var tvPanel = side ? side.querySelector('.header-bilibili-panel') : null;
+    if (recent) recent.style.height = '';
+    if (tvPanel) tvPanel.style.marginBottom = '';
+}
+
+function syncHeaderAlignLines(main, side, isPageActive) {
+    if (isPageActive) return;
+    var heroMain = main.querySelector('.hero-board-main');
+    var boardAside = main.querySelector('.hero-board-aside');
+    if (!heroMain || !boardAside) return;
+    var heroMainBottom = heroMain.getBoundingClientRect().bottom;
+    var asideBottom = boardAside.getBoundingClientRect().bottom;
+
+    var recent = side.querySelector('.header-recent');
+    var search = side.querySelector('.header-search-panel');
+    var tvPanel = side.querySelector('.header-bilibili-panel');
+    var ad = main.querySelector('.top-default-media-ad') || main.querySelector('.top-default-media');
+    var rowBottom = Math.max(heroMainBottom, asideBottom);
+    var sideRect = side.getBoundingClientRect();
+    var adBottom = tvPanel && ad ? ad.getBoundingClientRect().bottom : null;
+
+    if (recent && search) {
+        var searchRect = search.getBoundingClientRect();
+        // 搜索框与“最近收录”之间的间距（搜索面板的外边距）
+        var searchGap = searchRect.top - recent.getBoundingClientRect().bottom;
+        recent.style.height = Math.max(0, rowBottom - sideRect.top - searchRect.height - searchGap) + 'px';
+    }
+
+    if (tvPanel && ad) {
+        // 广告位底部比右栏底边低多少，电视机就向下伸出多少（为负时向上收）
+        tvPanel.style.marginBottom = (sideRect.bottom - adBottom) + 'px';
+    }
+}
+
 function syncHeaderColumnHeights() {
     var headerTop = document.querySelector('.header-top');
     if (!headerTop) return;
@@ -727,22 +1025,24 @@ function syncHeaderColumnHeights() {
     var side = headerTop.querySelector('.header-top-side');
     if (!main || !side) return;
 
-    if (window.innerWidth <= 1024) {
-        if (headerHeightMode !== 'mobile') {
-            headerHeightMode = 'mobile';
-            headerTop.style.height = '';
-            headerTop.style.minHeight = '';
-            headerTop.style.maxHeight = '';
-            main.style.minHeight = '';
-            side.style.minHeight = '';
-            main.style.height = '';
-            side.style.height = '';
-            clearHeaderPageHeightStyles(side);
-        }
+    var layoutMode = headerLayoutMode();
+    if (layoutMode !== 'desktop') {
+        headerHeightMode = layoutMode;
+        headerTop.style.height = '';
+        headerTop.style.minHeight = '';
+        headerTop.style.maxHeight = '';
+        main.style.minHeight = '';
+        side.style.minHeight = '';
+        main.style.height = '';
+        side.style.height = '';
+        clearHeaderPageHeightStyles(side);
+        clearHeaderAlignStyles(main, side);
+        cachedDefaultSideHeight = 0;
+        cachedDefaultHeaderTopHeight = 0;
         return;
     }
 
-    headerHeightMode = 'desktop';
+    headerHeightMode = layoutMode;
 
     var activePageBefore = side.querySelector('.page.active');
     var activePageIdBefore = activePageBefore && activePageBefore.id ? activePageBefore.id : '';
@@ -770,8 +1070,7 @@ function syncHeaderColumnHeights() {
     main.style.height = '';
     side.style.height = '';
     clearHeaderPageHeightStyles(side);
-
-    void headerTop.offsetHeight;
+    clearHeaderAlignStyles(main, side);
 
     // 获取当前状态
     var isPageActive = headerTop.classList.contains('is-page-active');
@@ -795,17 +1094,21 @@ function syncHeaderColumnHeights() {
         }
     }
 
+    var headerStyles = window.getComputedStyle(headerTop);
+    var headerPaddingTop = parseFloat(headerStyles.paddingTop || '0') || 0;
+    var headerPaddingBottom = parseFloat(headerStyles.paddingBottom || '0') || 0;
+    var headerBorderTop = parseFloat(headerStyles.borderTopWidth || '0') || 0;
+    var headerBorderBottom = parseFloat(headerStyles.borderBottomWidth || '0') || 0;
+
     // 计算目标高度
     // 分页激活时，锁定为默认状态下的整体高度，避免热榜/iframe 内容变化导致整体高度被“撑爆”
-    // 默认状态时，以左右栏更高的一侧作为基准
+    // 默认状态时，以头部自身的外框高度为准（左栏自然高度 + 内边距 + 边框）：
+    // 右栏内容不再把头部撑高，媒体行也不会溢出头部底边，并且与分页状态同一高度
     var targetHeight = isPageActive && cachedDefaultHeaderTopHeight > 0
         ? cachedDefaultHeaderTopHeight
-        : Math.max(mainHeight, cachedDefaultSideHeight);
+        : mainHeight + headerPaddingTop + headerPaddingBottom + headerBorderTop + headerBorderBottom;
 
     if (targetHeight > 0) {
-        var headerStyles = window.getComputedStyle(headerTop);
-        var headerPaddingTop = parseFloat(headerStyles.paddingTop || '0') || 0;
-        var headerPaddingBottom = parseFloat(headerStyles.paddingBottom || '0') || 0;
         var innerColumnHeight = Math.max(0, targetHeight - headerPaddingTop - headerPaddingBottom);
 
         // 应用高度锁定，确保左右栏等高且不因内容加载而闪烁
@@ -916,6 +1219,8 @@ function syncHeaderColumnHeights() {
                 }
             }
         }
+
+        syncHeaderAlignLines(main, side, isPageActive);
     }
 
     if (archiveScrollBefore && archiveScrollTopBefore > 0) {
@@ -953,8 +1258,6 @@ function queueSyncHeaderColumnHeights() {
             syncHeaderColumnHeights();
         });
     }
-    clearTimeout(headerHeightSyncTimerId);
-    headerHeightSyncTimerId = setTimeout(syncHeaderColumnHeights, 180);
 }
 
 function observeHeaderColumnChanges() {
@@ -967,10 +1270,11 @@ function observeHeaderColumnChanges() {
         headerHeightMutationObserver.disconnect();
         headerHeightMutationObserver = null;
     }
-    if (!headerTop || window.innerWidth <= 1024) return;
+    if (!headerTop || headerLayoutMode() !== 'desktop') return;
     var main = headerTop.querySelector('.header-top-main');
     var side = headerTop.querySelector('.header-top-side');
     if (!main || !side) return;
+    var defaultSide = side.querySelector('.header-side-default');
 
     if ('ResizeObserver' in window) {
         headerHeightResizeObserver = new ResizeObserver(function () {
@@ -982,8 +1286,10 @@ function observeHeaderColumnChanges() {
         });
         headerHeightResizeObserver.observe(main);
         headerHeightResizeObserver.observe(side);
+        main.querySelectorAll('.hero-board-main, .hero-board-aside, .top-default-media').forEach(function (element) {
+            headerHeightResizeObserver.observe(element);
+        });
         var activePage = side.querySelector('.page.active');
-        var defaultSide = side.querySelector('.header-side-default');
         if (activePage) {
             headerHeightResizeObserver.observe(activePage);
         }
@@ -999,10 +1305,12 @@ function observeHeaderColumnChanges() {
         }
         queueSyncHeaderColumnHeights();
     });
-    headerHeightMutationObserver.observe(side, {
-        childList: true,
-        subtree: true
-    });
+    if (defaultSide) {
+        headerHeightMutationObserver.observe(defaultSide, {
+            childList: true,
+            subtree: true
+        });
+    }
 }
 
 function switchHotPanel(target) {
@@ -1282,8 +1590,18 @@ document.addEventListener("DOMContentLoaded", function () {
     syncHeaderPageMode(currentPage ? currentPage.id : 'default');
     ensureHotPanelSelection();
     initArchivePanel();
+    window.requestAnimationFrame(function () {
+        syncHeaderColumnHeights();
+        if (typeof window.ndhCloseLoading === 'function') {
+            window.ndhCloseLoading();
+        }
+    });
     window.addEventListener('resize', queueSyncHeaderColumnHeights);
     window.addEventListener('load', queueSyncHeaderColumnHeights);
+    // 字体就绪可能改变左栏换行，需要按最终排版重新对齐
+    if (document.fonts && document.fonts.ready && typeof document.fonts.ready.then === 'function') {
+        document.fonts.ready.then(queueSyncHeaderColumnHeights);
+    }
     window.addEventListener('resize', observeHeaderColumnChanges);
     document.addEventListener('hotlist:updated', function () {
         queueSyncHeaderColumnHeights();
@@ -1295,9 +1613,9 @@ document.addEventListener("DOMContentLoaded", function () {
 function broadcastEmbeddedTheme() {
     try {
         var isNight = document.body && document.body.classList && document.body.classList.contains('io-black-mode');
-        document.querySelectorAll('iframe.embedded-page-frame').forEach(function (frame) {
+        document.querySelectorAll('iframe.embedded-page-frame, iframe.bilibili-frame').forEach(function (frame) {
             if (!frame || !frame.contentWindow) return;
-            frame.contentWindow.postMessage({ type: 'ndh:theme', night: isNight ? '1' : '0' }, window.location.origin);
+            frame.contentWindow.postMessage({ type: 'ndh:theme', night: isNight ? '1' : '0', palette: document.documentElement.getAttribute('data-ndh-palette') || 'graphite' }, window.location.origin === 'null' ? '*' : window.location.origin);
         });
     } catch (e) {
     }

@@ -6,7 +6,7 @@
  * GET  /api/hot-sites?limit=12   读取点击排行
  * POST /api/hot-sites/click      上报一次点击（公开，无需 Token）
  *
- * 计数保存在本模块同目录的 hot_site_clicks.json（可用 HOT_SITES_DATA_FILE 覆盖），
+ * 计数保存在 BASE_DIR/themes/noisedh-nav/static/hot_site_clicks.json（可用 HOT_SITES_DATA_FILE 覆盖），
  * 内存累加 + 1 秒防抖落盘，重启后恢复。
  */
 
@@ -40,33 +40,72 @@ function normalizeSiteUrl(raw) {
 
 function createHotSitesRouter(options) {
     const opts = options && typeof options === 'object' ? options : {};
+    const configuredFile = opts.dataFile || process.env.HOT_SITES_DATA_FILE;
+    const baseDir = path.resolve(process.env.BASE_DIR || path.join(__dirname, '../..'));
     const dataFile = path.resolve(
-        opts.dataFile || process.env.HOT_SITES_DATA_FILE || path.join(__dirname, 'hot_site_clicks.json')
+        configuredFile || path.join(baseDir, 'themes/noisedh-nav/static/hot_site_clicks.json')
     );
+    const legacyFile = path.join(__dirname, 'hot_site_clicks.json');
 
     let counts = Object.create(null);
     let updatedAt = null;
     let dirty = false;
     let flushTimer = null;
     let flushing = false;
+    let writable = true;
     const recentClicks = new Map();
     const buckets = new Map();
 
-    function load() {
+    function readCounts(filename) {
+        let parsed;
         try {
-            const parsed = JSON.parse(fs.readFileSync(dataFile, 'utf8'));
-            const source = parsed && parsed.counts && typeof parsed.counts === 'object' ? parsed.counts : parsed;
-            if (source && typeof source === 'object') {
-                Object.keys(source).forEach(function (url) {
-                    const value = Number(source[url]);
-                    if (Number.isFinite(value) && value > 0 && normalizeSiteUrl(url)) {
-                        counts[url] = Math.floor(value);
-                    }
-                });
-            }
-            if (parsed && parsed.updatedAt) updatedAt = String(parsed.updatedAt);
+            parsed = JSON.parse(fs.readFileSync(filename, 'utf8'));
         } catch (error) {
-            // 首次运行没有计数文件，忽略
+            if (error.code === 'ENOENT') return false;
+            throw error;
+        }
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+            throw new Error('Invalid hot-site counts JSON');
+        }
+        const source = Object.prototype.hasOwnProperty.call(parsed, 'counts') ? parsed.counts : parsed;
+        if (!source || typeof source !== 'object' || Array.isArray(source)) {
+            throw new Error('Invalid hot-site counts map');
+        }
+        Object.keys(source).forEach(function (url) {
+            const value = Number(source[url]);
+            if (Number.isFinite(value) && value > 0 && normalizeSiteUrl(url)) {
+                counts[url] = Math.floor(value);
+            }
+        });
+        if (parsed.updatedAt) updatedAt = String(parsed.updatedAt);
+        return true;
+    }
+
+    function writeCounts() {
+        fs.mkdirSync(path.dirname(dataFile), { recursive: true });
+        const tmpFile = dataFile + '.tmp';
+        fs.writeFileSync(tmpFile, JSON.stringify({ updatedAt: updatedAt, counts: counts }, null, 2));
+        fs.renameSync(tmpFile, dataFile);
+    }
+
+    function load() {
+        let sourceFile = dataFile;
+        try {
+            if (readCounts(dataFile)) return;
+            if (!configuredFile) {
+                sourceFile = legacyFile;
+                readCounts(legacyFile);
+            }
+        } catch (error) {
+            writable = false;
+            console.error(`[hot-sites] Cannot read ${sourceFile}; persistence disabled to protect existing data: ${error.message}`);
+            return;
+        }
+        try {
+            writeCounts();
+        } catch (error) {
+            dirty = true;
+            console.error(`[hot-sites] Cannot initialize ${dataFile}: ${error.message}`);
         }
     }
 
@@ -82,6 +121,7 @@ function createHotSitesRouter(options) {
     }
 
     function flush() {
+        if (!writable) return;
         if (flushing) {
             dirty = true;
             return;
@@ -92,19 +132,17 @@ function createHotSitesRouter(options) {
         try {
             pruneCounts();
             updatedAt = new Date().toISOString();
-            fs.mkdirSync(path.dirname(dataFile), { recursive: true });
-            const tmpFile = dataFile + '.tmp';
-            fs.writeFileSync(tmpFile, JSON.stringify({ updatedAt: updatedAt, counts: counts }, null, 2));
-            fs.renameSync(tmpFile, dataFile);
+            writeCounts();
         } catch (error) {
             dirty = true;
+            console.error(`[hot-sites] Cannot save ${dataFile}: ${error.message}`);
         } finally {
             flushing = false;
         }
     }
 
     function scheduleFlush() {
-        if (flushTimer) return;
+        if (!writable || flushTimer) return;
         flushTimer = setTimeout(function () {
             flushTimer = null;
             flush();

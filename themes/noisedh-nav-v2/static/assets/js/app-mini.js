@@ -6,16 +6,6 @@ $(function() {
     const $sidebar = $('#sidebar');
     const $sidebarNav = $('.sidebar-nav');
     const theme = {}; // Add theme object to avoid reference error
-    // 页面加载时检查 localStorage 中的模式设置
-    $(document).ready(function() {
-        const darkModeEnabled = localStorage.getItem('darkMode') === 'true';
-        if (darkModeEnabled) {
-            $body.addClass('io-black-mode');
-        }
-        // switch_mode 只存在于旧版 webstackpro 脚本中，未定义时直接引用会抛 ReferenceError
-        if (typeof switch_mode === 'function') switch_mode(); // 更新图标和按钮提示
-    });
-
     // 返回顶部
     (function(){
         var ticking = false;

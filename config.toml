@@ -132,7 +132,7 @@ heroActions = [
   { label = "失效记录", url = "./invalidlinks/", icon = "fa fa-link", target = "_self" },
   { label = "MCP/Skill", url = "./mcp/", icon = "fa fa-coffee", target = "_self" },
    { label = "Github开源", url = "https://github.com/rcy1314/noisedh-nav", icon = "fa fa-github", target = "_blank" },
-  { label = "备用网址", url = "https://www.noisedh.link", icon = "fa fa-external-link", target = "_blank" }
+  { label = "随机浏览", action = "randomSite", icon = "fa fa-random" }
 ]
 heroStickers = ["PLAY", "CURATE", "EXPLORE"]
 heroFloatingBadges = ["AI", "MEDIA", "TOOLS","NOISE"]
@@ -296,13 +296,13 @@ endpoints = ["https://hot.noisework.cn", "https://example.com"]
   logo = "assets/images/favicon5.png"
   favicon = "assets/images/favicon4.png"
 
-# B站收藏视频配置
+# B站收藏视频与首页电视机
 [params.bilibili]
   mediaId = "3271958393"
   iframeUrl = "bilibili.html"
-  width = "98%"
-  height = "25vh"
-  iframeWidth = "95%"
-  iframeHeight = "100%"
-  iframeStyle = "border: none;"
-  iframeLoading = "lazy"
+  # 打开首页不自动播放，停在选中的视频封面上；观众点播放（或按遥控器）后，
+  # 播完自动换台，后面的视频也会自己接着播。改成 true 则一打开就播。
+  autoplay = false
+  # 机框最宽多少 px；高度按 2:1 跟着宽度走，屏幕始终保持 16:9
+  maxWidth = 720
+  iframeLoading = "eager"

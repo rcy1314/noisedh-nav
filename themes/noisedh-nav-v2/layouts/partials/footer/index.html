@@ -43,11 +43,15 @@
 {{ end }}
 <script type="text/javascript">
     document.addEventListener('DOMContentLoaded', function () {
+        if (typeof window.ndhCloseLoading === 'function') {
+            window.ndhCloseLoading();
+            return;
+        }
         const siteWelcome = document.getElementById('loading');
         if (!siteWelcome) return;
         siteWelcome.classList.add('close');
         setTimeout(function() {
-            siteWelcome.remove();
+            if (siteWelcome && siteWelcome.parentNode) siteWelcome.parentNode.removeChild(siteWelcome);
         }, 600);
     });
 </script>
@@ -71,13 +75,15 @@
         }
 
         // 更新 cookie 和 localStorage
-        document.cookie = `night=${night};path=/`;
-        localStorage.setItem('night', night);
+        try {
+            document.cookie = `night=${night};path=/`;
+            localStorage.setItem('night', night);
+        } catch (error) {}
 
         try {
-            document.querySelectorAll('iframe.embedded-page-frame').forEach(function (frame) {
+            document.querySelectorAll('iframe.embedded-page-frame, iframe.bilibili-frame').forEach(function (frame) {
                 if (!frame || !frame.contentWindow) return;
-                frame.contentWindow.postMessage({ type: 'ndh:theme', night: isNight ? '1' : '0' }, window.location.origin);
+                frame.contentWindow.postMessage({ type: 'ndh:theme', night: isNight ? '1' : '0', palette: document.documentElement.getAttribute('data-ndh-palette') || 'graphite' }, window.location.origin === 'null' ? '*' : window.location.origin);
             });
         } catch (e) {
         }
@@ -101,7 +107,8 @@
     // 初始化页面加载时的模式
     (function () {
         // 优先从 localStorage 读取用户选择
-        const night = localStorage.getItem('night') || (document.cookie.match(/night=([^;]+)/) || ['', '0'])[1];
+        let night = document.body.classList.contains('io-black-mode') ? '1' : '0';
+        try { night = localStorage.getItem('night') || (document.cookie.match(/night=([^;]+)/) || ['', night])[1]; } catch (error) {}
 
         // 如果有用户选择，直接应用
         if (night !== null) {
@@ -115,7 +122,7 @@
 
     // 切换夜间模式
     function switchNightMode() {
-        const night = localStorage.getItem('night') || '0';
+        const night = document.body.classList.contains('io-black-mode') ? '1' : '0';
 
         // 切换模式
         setNightMode(night === '0' ? '1' : '0');

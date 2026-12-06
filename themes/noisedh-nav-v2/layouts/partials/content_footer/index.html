@@ -28,6 +28,9 @@
         </a>
         <!-- 右下角折叠菜单 -->
         <div id="toggleSection" class="toggle-section">
+            <button type="button" id="ndh-palette-toggle" class="btn rounded-circle m-1" aria-label="整站暗黑配色" aria-expanded="false" aria-controls="ndh-palette-panel" title="整站暗黑配色">
+                <span class="ndh-palette-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+            </button>
             <!-- 强制刷新按钮 -->
             <a href="javascript:void(0);" id="forceReloadBtn" class="btn rounded-circle kefu m-1" data-toggle="tooltip" data-placement="left" title="强制刷新并重新缓存">
                 <i class="fa fa-refresh" aria-hidden="true"></i>
@@ -55,6 +58,16 @@
             <i class="mode-ico iconfont icon-night"></i>
         </a>
         {{ end }}
+        <section id="ndh-palette-panel" aria-label="整站暗黑配色" hidden>
+            <div class="ndh-palette-heading"><strong>整站暗黑配色</strong><button type="button" data-ndh-palette-close aria-label="关闭配色面板">×</button></div>
+            <p>选择后进入暗黑模式，整站同步生效。</p>
+            <div class="ndh-palette-options" role="group" aria-label="配色组合">
+                <button type="button" data-ndh-palette-choice="graphite" aria-pressed="true"><span class="ndh-palette-swatches" aria-hidden="true"><i></i><i></i><i></i></span>石墨彩贴</button>
+                <button type="button" data-ndh-palette-choice="mint" aria-pressed="false"><span class="ndh-palette-swatches" aria-hidden="true"><i></i><i></i><i></i></span>墨黑薄荷</button>
+                <button type="button" data-ndh-palette-choice="violet" aria-pressed="false"><span class="ndh-palette-swatches" aria-hidden="true"><i></i><i></i><i></i></span>黑曜柔紫</button>
+            </div>
+            <p class="ndh-palette-status" role="status" aria-live="polite">当前：<span id="ndh-palette-current">石墨彩贴</span> · 自动记住选择</p>
+        </section>
     </div>
 
     {{ if (default true $.Site.Params.footer.enableForceReloadTip) }}

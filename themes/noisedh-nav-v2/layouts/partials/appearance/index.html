@@ -1,0 +1,4 @@
+{{ $paletteStyle := resources.FromString "ndh-site-palette.css" (readFile "themes/noisedh-nav/static/assets/css/site-palette.css") | minify }}
+{{ $paletteScript := resources.FromString "ndh-site-palette.js" (readFile "themes/noisedh-nav/static/assets/js/site-palette.js") | minify }}
+<style id="ndh-site-palette-style">{{ $paletteStyle.Content | safeCSS }}</style>
+<script>{{ $paletteScript.Content | safeJS }}</script>

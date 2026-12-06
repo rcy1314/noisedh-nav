@@ -1,54 +1,68 @@
 <div class="main-content flex-fill grid-bg">
     <div class="big-header-banner">
-        <meta name="viewport" content="width=device-width, initial-scale=1.0">
         <div id="header" class="page-header sticky compact-header content-header-shell">
             <div class="navbar navbar-expand-md">
                 <div class="container-fluid p-0">
-                    <a href="" class="navbar-brand d-md-none" title="{{ .Site.Title }}" target="_blank">
+                    <a href="{{ "/" | relURL }}" class="navbar-brand d-md-none" title="{{ .Site.Title }}">
                         <img src="{{ relURL $.Site.Params.images.logoCollapseLight }}" class="logo-light"
                             alt="{{ .Site.Title }}">
                         <img src="{{ relURL $.Site.Params.images.logoCollapseDark }}" class="logo-dark d-none"
                             alt="{{ .Site.Title }}">
                     </a>
-                    <div class="collapse navbar-collapse order-2 order-md-1 content-header-nav">
-                        <div class="header-mini-btn">
-                            <label>
-                                <input id="mini-button" type="checkbox">
-                                <svg viewbox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
-                                    <path class="line--1" d="M0 40h62c18 0 18-20-17 5L31 55"></path>
-                                    <path class="line--2" d="M0 50h80"></path>
-                                    <path class="line--3" d="M0 60h62c18 0 18 20-17-5L31 45"></path>
-                                </svg>
-                            </label>
-                        </div>
-                        <ul class="navbar-nav site-menu compact-menu content-header-menu">
-                            {{ range .Site.Data.headers }}
-                            <li class="content-header-item{{ if .list }} menu-item-has-children{{ end }}">
-                                {{ if .list }}
-                                <a href="javascript:" class="content-header-toggle" aria-haspopup="true" aria-expanded="false">
-                                    <i class="{{ .icon }} fa-lg mr-2"></i>
-                                    <span>{{ .item }}</span>
-                                </a>
-                                <ul class="sub-menu content-header-submenu">
-                                    {{ range .list }}
-                                    <li><a href="{{ .url }}" target="_blank">{{ .name }}</a></li>
+                    <div class="header-mini-btn d-none d-md-block">
+                        <label>
+                            <input id="mini-button" type="checkbox">
+                            <svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+                                <path class="line--1" d="M0 40h62c18 0 18-20-17 5L31 55"></path>
+                                <path class="line--2" d="M0 50h80"></path>
+                                <path class="line--3" d="M0 60h62c18 0 18 20-17-5L31 45"></path>
+                            </svg>
+                        </label>
+                    </div>
+                    <button type="button" class="content-header-mobile-toggle" aria-expanded="false"
+                        aria-controls="content-header-nav">
+                        <i class="fa fa-bars" aria-hidden="true"></i> 站点导航
+                    </button>
+                    <nav id="content-header-nav" class="content-header-nav" aria-label="站点导航">
+                        <ul class="content-header-menu" role="list">
+                            {{ range $index, $item := .Site.Data.headers }}
+                            <li class="content-header-item{{ if $item.list }} content-header-has-submenu{{ end }}">
+                                {{ if $item.list }}
+                                <button type="button" class="content-header-action content-header-toggle"
+                                    aria-label="{{ $item.item }}" title="{{ $item.item }}" aria-expanded="false"
+                                    aria-controls="content-header-submenu-{{ $index }}">
+                                    <i class="{{ $item.icon }}" aria-hidden="true"></i>
+                                    <span class="content-header-label">{{ $item.item }}</span>
+                                </button>
+                                <ul id="content-header-submenu-{{ $index }}" class="content-header-submenu" role="list" hidden>
+                                    {{ range $item.list }}
+                                    <li><a href="{{ .url }}" target="_blank" rel="noopener">{{ .name }}</a></li>
                                     {{ end }}
                                 </ul>
                                 {{ else }}
-                                <a href="{{ .link }}" target="_blank">
-                                    <i class="{{ .icon }} fa-lg mr-2"></i>
-                                    <span>{{ .item }}</span>
+                                <a href="{{ $item.link }}" class="content-header-action" target="_blank" rel="noopener"
+                                    aria-label="{{ $item.item }}" title="{{ $item.item }}">
+                                    <i class="{{ $item.icon }}" aria-hidden="true"></i>
+                                    <span class="content-header-label">{{ $item.item }}</span>
                                 </a>
                                 {{ end }}
                             </li>
                             {{ end }}
                         </ul>
-                    </div>
+                    </nav>
 
-                    <ul class="nav navbar-menu text-xs order-1 order-md-2">
-                        <li class="nav-item d-md-none mobile-menu ml-3 ml-md-4">
-                            <a href="javascript:" id="sidebar-switch" data-toggle="modal"
-                                data-target="#sidebar"><i class="iconfont icon-classification icon-2x"></i></a>
+                    <ul class="nav navbar-menu text-xs d-md-none">
+                        <li class="nav-item mobile-menu">
+                            <button type="button" id="sidebar-switch" data-toggle="modal" data-target="#sidebar"
+                                aria-label="网址分类" aria-expanded="false" aria-controls="sidebar">
+                                <svg width="20" height="20" viewBox="0 0 24 24" aria-hidden="true" focusable="false"
+                                    fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">
+                                    <rect x="3" y="3" width="7" height="7" rx="1" />
+                                    <rect x="14" y="3" width="7" height="7" rx="1" />
+                                    <rect x="3" y="14" width="7" height="7" rx="1" />
+                                    <rect x="14" y="14" width="7" height="7" rx="1" />
+                                </svg>
+                            </button>
                         </li>
                     </ul>
                 </div>
@@ -56,3 +70,5 @@
         </div>
         <div class="placeholder compact-header-placeholder"></div>
     </div>
+    {{ $assetVer := $.Site.Params.assetVersion | default $.Site.Params.assetsVersion | default (now.Unix) }}
+    <script defer src="{{ "assets/js/content-header.js" | relURL }}?v={{ $assetVer }}"></script>

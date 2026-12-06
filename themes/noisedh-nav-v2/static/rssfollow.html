@@ -79,6 +79,19 @@
             --sticker-surface: rgba(14, 18, 31, 0.66);
         }
 
+        html[data-ndh-palette] body.theme-dark {
+            --sticker-text: #eeeeee;
+            --sticker-text-muted: #bcbcbc;
+            --sticker-link: #a8d5c2;
+            --sticker-tape: #b9cdc388;
+            --sticker-bg-1: #222222;
+            --sticker-bg-2: #2b2b2b;
+            --sticker-bg-3: #222222;
+            --sticker-surface: #1a1a1a;
+        }
+        html[data-ndh-palette="mint"] body.theme-dark { --sticker-link: #8ed4b3; --sticker-tape: #aac8bc88; }
+        html[data-ndh-palette="violet"] body.theme-dark { --sticker-link: #c5afe5; --sticker-tape: #c5bcda88; }
+
         .container {
             width: auto;
             max-width: 1400px;
@@ -403,7 +416,11 @@
             }
 
             function syncThemeFromParent() {
-                document.body.classList.remove('theme-dark');
+                const parentDark = getIsDarkFromParent();
+                document.body.classList.toggle('theme-dark', parentDark === null ? getIsDarkFallback() : parentDark);
+                let palette = 'graphite';
+                try { palette = window.parent !== window ? window.parent.document.documentElement.getAttribute('data-ndh-palette') : localStorage.getItem('ndh_palette'); } catch (error) {}
+                document.documentElement.setAttribute('data-ndh-palette', ['graphite', 'mint', 'violet'].includes(palette) ? palette : 'graphite');
             }
             function bindParentThemeObserver() {
                 syncThemeFromParent();
@@ -433,16 +450,17 @@
                 if (document.visibilityState === 'visible') syncThemeFromParent();
             });
             window.addEventListener('storage', function (e) {
-                if (e && (e.key === 'night' || e.key === 'darkMode')) syncThemeFromParent();
+                if (e && (e.key === 'night' || e.key === 'darkMode' || e.key === 'ndh_palette')) syncThemeFromParent();
             });
 
             window.addEventListener('message', function (e) {
                 try {
                     if (!e || !e.data) return;
                     if (e.origin && e.origin !== window.location.origin) return;
+                    if (e.source !== window.parent) return;
                     const data = e.data;
                     if (data && data.type === 'ndh:theme') {
-                        document.body.classList.remove('theme-dark');
+                        syncThemeFromParent();
                         return;
                     }
                 } catch (err) {

@@ -1,0 +1,7 @@
+[build]
+  base = "/"
+  publish = "docs"  # 发布目录，通常是 Hugo 生成的 "public" 文件夹
+  command = "node themes/noisedh-nav/static/scripts/update-bilibili-favorites.mjs && hugo --minify"
+
+[build.environment]
+  HUGO_VERSION = "0.119.0"  # 指定 Hugo 版本

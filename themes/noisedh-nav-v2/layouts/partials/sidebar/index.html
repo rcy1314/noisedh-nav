@@ -3,12 +3,47 @@
 {{ else }}
 <body class="io-grey-mode">
 {{ end }}
+<script>if (window.ndhAppearance) window.ndhAppearance.restore();</script>
  <!-- loading加载 -->
     {{ if $.Site.Params.enablePreLoad }}
     <div id="loading">
         <div class="modern-spinner"></div>
         <div class="loading-text">{{ .Site.Params.textPreLoad }}</div>
       </div>
+      <script>
+        (function () {
+            var loading = document.getElementById('loading');
+            if (!loading) return;
+
+            var removeTimer = 0;
+            var fallbackTimer = window.setTimeout(function () {
+                if (typeof window.ndhCloseLoading === 'function') {
+                    window.ndhCloseLoading(true);
+                }
+            }, 8000);
+            var startedAt = Date.now();
+            var minimumVisibleMs = 800;
+
+            window.ndhCloseLoading = function (force) {
+                if (!loading || loading.getAttribute('data-ndh-closed') === '1') return;
+                var wait = force ? 0 : Math.max(0, minimumVisibleMs - (Date.now() - startedAt));
+                if (wait > 0) {
+                    window.clearTimeout(removeTimer);
+                    removeTimer = window.setTimeout(function () {
+                        window.ndhCloseLoading(false);
+                    }, wait);
+                    return;
+                }
+                loading.setAttribute('data-ndh-closed', '1');
+                window.clearTimeout(fallbackTimer);
+                loading.classList.add('close');
+                window.clearTimeout(removeTimer);
+                removeTimer = window.setTimeout(function () {
+                    if (loading && loading.parentNode) loading.parentNode.removeChild(loading);
+                }, 600);
+            };
+        })();
+      </script>
     {{ end }}
     <div class="page-container">
     {{ if $.Site.Params.expandSidebar }}

@@ -38,10 +38,17 @@
                         {{ with .Site.Params.header.heroActions }}
                         <div class="hero-action-list">
                             {{ range . }}
+                            {{ if eq .action "randomSite" }}
+                            <button type="button" class="hero-action-btn" data-random-site disabled title="随机打开一个收录网站（新标签页）">
+                                {{ with .icon }}<i class="{{ . }}" aria-hidden="true"></i>{{ end }}
+                                <span>{{ .label }}</span>
+                            </button>
+                            {{ else }}
                             <a class="hero-action-btn" href="{{ .url }}"{{ if ne (.target | default "_self") "_self" }} target="{{ .target }}" rel="noopener noreferrer"{{ end }}>
                                 {{ with .icon }}<i class="{{ . }}" aria-hidden="true"></i>{{ end }}
                                 <span>{{ .label }}</span>
                             </a>
+                            {{ end }}
                             {{ end }}
                         </div>
                         {{ end }}
@@ -55,7 +62,7 @@
                             {{ end }}
                         </div>
                         {{ end }}
-                        <div class="header-tabbar">
+                        <div class="header-tabbar"{{ with .Site.Params.header.tabs }} style="--tab-count: {{ len . }}"{{ end }}>
                             {{ with .Site.Params.header.tabs }}
                             {{ range . }}
                                 <button class="nav-button{{ if eq .key "default" }} active{{ end }}" onclick="showPage('{{ .key }}')">
@@ -66,7 +73,7 @@
                                     {{ else }}
                                         <i class="fa {{ .icon }}" aria-hidden="true"></i>
                                     {{ end }}
-                                    {{ .label }}
+                                    <span class="nav-button-label">{{ .label }}</span>
                                 </button>
                             {{ end }}
                             {{ end }}
@@ -74,7 +81,7 @@
                     </div>
                     <div class="hero-board-aside">
                         <div class="hero-welcome-card">
-                            <div id="lbl"></div>
+                            <div id="lbl" aria-busy="true" aria-live="polite"><span>加载中…</span><div class="welcome-loading-detail">正在准备欢迎语与站点信息</div></div>
                         </div>
                         {{ with $announcements }}
                         <div class="announcement-board hero-side-announcement">
@@ -209,21 +216,33 @@
             </div>
             <aside class="header-top-side">
                 <div class="header-side-default">
-                    <div class="recent-sites header-recent" id="recent-sites">
+                    <div class="recent-sites header-recent" id="recent-sites" aria-busy="true">
                         <h2 id="recent-sites-title" class="recent-sites-title">
                             {{ $recentSitesTitle }}
                         </h2>
-                        <ul id="site-list"></ul>
+                        <ul id="site-list" tabindex="0" aria-label="最近收录站点，可上下滚动查看">
+                            <li class="recent-sites-loading">
+                                <span class="recent-sites-status" role="status" aria-live="polite">正在加载最近收录…</span>
+                                <span class="recent-sites-skeleton" aria-hidden="true"></span>
+                                <span class="recent-sites-skeleton" aria-hidden="true"></span>
+                            </li>
+                            <li class="recent-sites-loading" aria-hidden="true">
+                                <span class="recent-sites-skeleton"></span>
+                                <span class="recent-sites-skeleton"></span>
+                            </li>
+                        </ul>
                     </div>
                     <div class="header-search-panel">
                         <div class="search-toolbar">
-                            <input type="text" id="search-input" placeholder="{{ $searchPlaceholder }}" onkeydown="if(event.key==='Enter')performSearch()" />
-                            <button id="search-button" onclick="performSearch()">🔍</button>
+                            <input type="text" id="ndh-header-search-input" data-ndh-header-search-input placeholder="{{ $searchPlaceholder }}" />
+                            <button type="button" id="ndh-header-search-button" data-ndh-header-search-button>🔍</button>
                         </div>
                     </div>
-                    <div id="overlay"></div>
-                    <div id="search-results" style="display: none;">
-                        <div class="results-header">当前搜索结果如下：</div>
+                    <div id="ndh-header-search-overlay"></div>
+                    <div id="ndh-header-search-results" style="display: none;" role="dialog" aria-modal="true" aria-labelledby="search-results-title">
+                        <div id="search-results-title" class="results-header">当前搜索结果如下：</div>
+                        <div class="ndh-results-list"></div>
+                        <div class="results-pages" aria-label="搜索结果分页"></div>
                     </div>
                     <div class="header-bilibili-panel">
                         <div class="bilibiliindex top-bilibili-block" id="bilibili-panel">
@@ -239,63 +258,56 @@
                                 <span class="bilibili-cover-status" id="bilibili-cover-status" role="status">正在准备视频…</span>
                                 <span class="bilibili-cover-progress" aria-hidden="true"><i></i></span>
                             </div>
-                            <iframe data-src='{{ printf "%s?id=%s&autoplay=0" (( $.Site.Params.bilibili.iframeUrl | default "bilibili.html") | relURL) ($.Site.Params.bilibili.mediaId | default "") }}'
+                            {{ $bilibiliProxy := $.Site.Params.bilibili.proxyBase | default (printf "%s/api/bilibili" (strings.TrimRight "/" $.Site.Params.serverUrl)) }}
+                            <iframe src='{{ printf "%s?id=%s&autoplay=0&proxy=%s" (( $.Site.Params.bilibili.iframeUrl | default "bilibili.html") | relURL) ($.Site.Params.bilibili.mediaId | default "") ($bilibiliProxy | urlquery) }}'
                                 class="bilibili-frame"
                                 title="B站播放器"
-                                loading="lazy"
+                                loading="eager"
                                 allowtransparency="true"
                                 allow="autoplay; fullscreen; picture-in-picture; encrypted-media"
                                 allowfullscreen></iframe>
                         </div>
                     </div>
                     <script>
-                    // 首页加载完成后自动载入视频，明确关闭自动播放；
-                    // 加载期间保留占位封面，不让内嵌播放器拖住首页 load 事件。
                     (function() {
                         var panel = document.getElementById('bilibili-panel');
                         var cover = document.getElementById('bilibili-cover');
-                        var status = document.getElementById('bilibili-cover-status');
                         var frame = panel ? panel.querySelector('.bilibili-frame') : null;
-                        if (!panel || !cover || !frame) return;
+                        if (!panel || !frame) return;
+                        var visible = true;
+                        panel.classList.add('is-loading');
 
-                        var started = false;
-                        var revealTimer = null;
+                        function reportVisibility() {
+                            if (frame.contentWindow) {
+                                frame.contentWindow.postMessage({ source: 'ndh-tv', visible: visible }, '*');
+                            }
+                        }
 
                         function reveal() {
-                            if (panel.classList.contains('is-ready')) return;
-                            if (revealTimer) {
-                                window.clearTimeout(revealTimer);
-                                revealTimer = null;
-                            }
+                            panel.classList.remove('is-loading');
                             panel.classList.add('is-ready');
-                            cover.setAttribute('aria-hidden', 'true');
-                        }
-
-                        function start() {
-                            if (started) return;
-                            started = true;
-                            panel.classList.add('is-loading');
-                            if (status) status.textContent = '正在载入播放器…';
-                            frame.src = frame.getAttribute('data-src');
-                            // 播放器迟迟没有回传 ready 时，先撤掉封面，露出播放器自身的加载提示
-                            revealTimer = window.setTimeout(reveal, 10000);
-                        }
-
-                        if (document.readyState === 'complete') {
-                            window.setTimeout(start, 0);
-                        } else {
-                            window.addEventListener('load', function() {
-                                window.setTimeout(start, 0);
-                            }, { once: true });
-                        }
-
-                        window.addEventListener('message', function(event) {
-                            if (!frame.contentWindow || event.source !== frame.contentWindow) return;
-                            var data = event.data;
-                            if (data && data.source === 'ndh-bilibili' && data.state === 'ready') {
-                                reveal();
+                            if (cover) cover.setAttribute('aria-hidden', 'true');
+                            if (frame.contentWindow) {
+                                frame.contentWindow.postMessage({ type: 'ndh:theme', night: document.body.classList.contains('io-black-mode') ? '1' : '0', palette: document.documentElement.getAttribute('data-ndh-palette') || 'graphite' }, window.location.origin === 'null' ? '*' : window.location.origin);
                             }
+                            reportVisibility();
+                        }
+
+                        frame.addEventListener('load', reveal);
+                        window.addEventListener('message', function(event) {
+                            if (event.source !== frame.contentWindow) return;
+                            var data = event.data;
+                            if (data && data.source === 'ndh-bilibili' &&
+                                (data.state === 'shell-ready' || data.state === 'ready')) reveal();
                         });
+
+                        if (window.IntersectionObserver) {
+                            var observer = new window.IntersectionObserver(function(entries) {
+                                visible = entries[0].isIntersecting;
+                                reportVisibility();
+                            });
+                            observer.observe(panel);
+                        }
                     })();
                     </script>
                 </div>
@@ -319,58 +331,34 @@
                             </div>
                         {{ else if eq .key "time" }}
                             <div class="page-shell time-page-shell">
-                                <div class="component-sticker-card time-component-card" data-ndh-flip-clock>
-                                    <div class="component-sticker-head">
-                                        <span class="component-sticker-pill">TIME</span>
-                                        <div class="component-sticker-title">翻页时钟</div>
-                                        <div class="component-sticker-sub" data-time-label></div>
+                                <div class="time-component-card" data-ndh-clock>
+                                    <div class="time-heading">
+                                        <span class="time-eyebrow">此刻 · LOCAL TIME</span>
+                                        <span class="time-format">24H</span>
                                     </div>
                                     <div class="time-meta">
-                                        <span class="time-chip time-chip-strong" data-time-weekday></span>
-                                        <span class="time-chip" data-time-date></span>
-                                        <span class="time-chip time-chip-right" data-time-tz></span>
+                                        <span class="time-date" data-time-date></span>
+                                        <span class="time-weekday" data-time-weekday></span>
                                     </div>
                                     <div class="time-clock">
-                                        <div class="time-row time-row-main">
-                                            <div class="time-digit tenhour">
-                                                <span class="base"></span>
-                                                <div class="flap over front"></div>
-                                                <div class="flap over back"></div>
-                                                <div class="flap under"></div>
+                                        <div class="time-units" role="timer" aria-live="off" aria-label="本地时间" data-time-display>
+                                            <div class="time-unit time-unit-hours" aria-hidden="true">
+                                                <span class="time-value" data-time-value="hours">--</span>
+                                                <span class="time-unit-label">时 <span>HOURS</span></span>
                                             </div>
-                                            <div class="time-digit hour">
-                                                <span class="base"></span>
-                                                <div class="flap over front"></div>
-                                                <div class="flap over back"></div>
-                                                <div class="flap under"></div>
+                                            <div class="time-unit time-unit-minutes" aria-hidden="true">
+                                                <span class="time-value" data-time-value="minutes">--</span>
+                                                <span class="time-unit-label">分 <span>MINUTES</span></span>
                                             </div>
-                                            <div class="time-digit tenmin">
-                                                <span class="base"></span>
-                                                <div class="flap over front"></div>
-                                                <div class="flap over back"></div>
-                                                <div class="flap under"></div>
-                                            </div>
-                                            <div class="time-digit min">
-                                                <span class="base"></span>
-                                                <div class="flap over front"></div>
-                                                <div class="flap over back"></div>
-                                                <div class="flap under"></div>
+                                            <div class="time-unit time-unit-seconds" aria-hidden="true">
+                                                <span class="time-value" data-time-value="seconds">--</span>
+                                                <span class="time-unit-label">秒 <span>SECONDS</span></span>
                                             </div>
                                         </div>
-                                        <div class="time-row time-row-sec">
-                                            <div class="time-digit tensec">
-                                                <span class="base"></span>
-                                                <div class="flap over front"></div>
-                                                <div class="flap over back"></div>
-                                                <div class="flap under"></div>
-                                            </div>
-                                            <div class="time-digit sec">
-                                                <span class="base"></span>
-                                                <div class="flap over front"></div>
-                                                <div class="flap over back"></div>
-                                                <div class="flap under"></div>
-                                            </div>
-                                        </div>
+                                    </div>
+                                    <div class="time-footer">
+                                        <span class="time-status">本地时间</span>
+                                        <span data-time-tz></span>
                                     </div>
                                 </div>
                             </div>
@@ -572,6 +560,7 @@
     --header-sticker-paper: linear-gradient(180deg, rgba(255, 247, 176, 0.96), rgba(255, 221, 130, 0.92));
     --header-sticker-paper-alt: linear-gradient(180deg, rgba(214, 233, 255, 0.96), rgba(170, 210, 255, 0.92));
     --header-sticker-paper-soft: linear-gradient(180deg, rgba(255, 236, 198, 0.94), rgba(255, 214, 170, 0.92));
+    --header-doodles: url('{{ "assets/images/header-doodles.svg" | relURL }}');
   }
 
   #component-bg::before {
@@ -594,8 +583,10 @@
   .header-top {
     position: relative;
     display: grid;
-    grid-template-columns: minmax(0, 1.3fr) minmax(320px, 0.7fr);
-    gap: 14px;
+    /* 左侧至少 856px（主视觉 530px + 卡片栏）：14 寸以下的窗口里左栏不再因换行被挤高，
+       右栏始终吃掉剩余宽度（与原来的 1.3fr : 0.7fr 等价，宽度够时结果不变） */
+    grid-template-columns: minmax(856px, calc((100% - 8px) * 0.65)) minmax(320px, 1fr);
+    gap: 8px;
     align-items: stretch;
     width: 100%;
     margin: 0 auto 10px;
@@ -609,6 +600,13 @@
     box-shadow:
       0 18px 40px rgba(71, 90, 148, 0.12),
       inset 0 1px 0 rgba(255, 247, 230, 0.38);
+  }
+
+  #component-bg .header-top {
+    background-image: var(--header-doodles);
+    background-size: 920px 560px;
+    background-position: center top;
+    background-repeat: repeat;
   }
 
   .header-page-region {
@@ -681,7 +679,7 @@
     align-items: stretch;
     gap: 8px;
     align-self: stretch;
-    padding-left: 22px;
+    padding-left: 8px;
     border-left: 1px dashed var(--header-top-divider);
     min-height: 0;
     overflow: visible;
@@ -699,7 +697,7 @@
     align-items: stretch;
     width: 100%;
     margin-top: -4px;
-    padding: 12px 6px 0;
+    padding: 12px 0 0;
     border-top: 1px dashed var(--header-top-divider);
     height: auto;
     min-height: 0;
@@ -711,12 +709,55 @@
   .top-default-media-ad {
     min-width: 0;
     display: flex;
-    height: auto;
+    height: var(--top-media-height);
+    min-height: var(--top-media-height);
+    max-height: var(--top-media-height);
   }
   
   .top-default-media-player {
     position: relative;
     z-index: 10;
+  }
+
+  /* 头部为多栏时（桌面三栏，或 600px 宽、480px 高以上的平板两栏），右栏按下面的规则分配高度；
+     7 寸以下的屏幕（手机，含横屏）保持手机端的单列布局 */
+  @media (min-width: 600px) and (min-height: 480px) {
+    /* 默认页右栏：“最近收录”填满到左栏第一行底部（具体高度由 component_header.js
+       按实际渲染位置写入），搜索框紧贴其下，电视机钉在栏底并与广告位底部齐平。 */
+    .header-top.is-default-page .header-top-side,
+    .header-top.is-default-page .header-side-default {
+      height: 100%;
+    }
+
+    .header-top.is-default-page .header-side-default {
+      flex: 1 1 auto;
+    }
+
+    .header-top.is-default-page .header-recent {
+      flex: 0 0 auto;
+      min-height: 0;
+      height: auto;
+      max-height: none;
+    }
+
+    /* 列表的自然高度只是脚本接管前的占位；卡片高度定下后由它弹性填满 */
+    .header-top.is-default-page .header-recent #site-list {
+      flex: 1 1 auto;
+      height: 120px;
+      min-height: 0;
+      max-height: none;
+    }
+
+    .header-top.is-default-page .header-search-panel {
+      flex: 0 0 auto;
+      margin-bottom: 8px;
+    }
+
+    .header-top.is-default-page .header-bilibili-panel {
+      flex: 0 0 auto;
+      margin-top: auto;
+    }
+
   }
 
   .page {
@@ -1517,18 +1558,17 @@
 
   .hero-board {
     display: grid;
-    grid-template-columns: minmax(0, 1.2fr) minmax(260px, 0.8fr);
+    grid-template-columns: minmax(530px, 1.15fr) minmax(260px, 1fr);
     grid-template-areas:
       "main aside"
-      "tabs tabs"
       "media media";
-    gap: 12px 18px;
+    gap: 10px 12px;
     align-items: start;
     align-content: start;
     position: relative;
     overflow: visible;
     width: 100%;
-    padding: 10px 4px 6px;
+    padding: 8px 4px 4px;
     margin-bottom: 0;
     min-height: 0;
     border: 0;
@@ -1570,7 +1610,7 @@
     max-width: none;
     width: 100%;
     min-width: 0;
-    padding: 8px 4px 0 18px;
+    padding: 4px 4px 0 10px;
   }
 
   .hero-orbit {
@@ -1580,7 +1620,6 @@
     border: 1px dashed color-mix(in srgb, var(--header-top-text) 22%, transparent);
     background: none;
     pointer-events: none;
-    animation: hero-orbit-float 8s ease-in-out infinite;
   }
 
   .hero-orbit-a {
@@ -1597,7 +1636,6 @@
     bottom: 12px;
     left: 44%;
     opacity: 0.36;
-    animation-delay: -3s;
   }
 
   .hero-backdrop-word {
@@ -1619,24 +1657,22 @@
   .hero-highlight-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 6px;
-    margin-top: 8px;
+    gap: 5px 8px;
+    margin-top: 10px;
   }
 
   .hero-highlight {
     display: inline-flex;
     align-items: center;
-    gap: 6px;
-    padding: 5px 10px;
-    border-radius: 999px 999px 999px 12px;
-    background: var(--header-sticker-paper-soft);
+    gap: 5px;
+    padding: 4px 7px;
+    border-radius: 6px;
+    background: #fff4df;
     color: #17213f;
-    border: 2px solid #121521;
+    border: 1px solid rgba(18, 21, 33, 0.14);
     backdrop-filter: none;
-    font-size: 0.78rem;
-    line-height: 1.2;
-    box-shadow: var(--header-sticker-shadow);
-    transform: rotate(-2deg);
+    font-size: 0.73rem;
+    line-height: 1.3;
   }
 
   .hero-highlight i {
@@ -1676,12 +1712,13 @@
 
   .hero-aside-collage {
     display: grid;
-    grid-template-columns: minmax(0, 1.18fr) minmax(112px, 0.82fr);
+    grid-template-columns: minmax(0, 1fr) minmax(100px, 0.7fr);
+    grid-template-rows: auto auto auto;
     grid-template-areas:
       "badges cover"
       "stickers cover"
       "stats stats";
-    gap: 6px;
+    gap: 8px;
     align-items: stretch;
     width: 100%;
   }
@@ -1690,7 +1727,7 @@
     grid-area: badges;
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 8px;
+    gap: 6px;
     position: static;
     justify-content: stretch;
     width: 100%;
@@ -1703,30 +1740,24 @@
     justify-content: center;
     min-width: 0;
     width: 100%;
-    padding: 7px 8px;
-    border-radius: 10px;
-    border: 2px solid #121521;
+    min-height: 32px;
+    padding: 5px 6px;
+    border-radius: 8px 8px 8px 3px;
+    border: 1.5px solid #121521;
     background: linear-gradient(180deg, rgba(255, 236, 182, 0.92), rgba(255, 209, 140, 0.88));
     color: #171b2c;
     font-size: 0.72rem;
     font-weight: 800;
     letter-spacing: 0.08em;
-    box-shadow: var(--header-sticker-shadow);
-    transform: rotate(-7deg);
-    transition: transform 0.25s ease;
-    animation: hero-badge-bob 5.5s ease-in-out infinite;
+    box-shadow: 0 2px 0 rgba(17, 20, 34, 0.14);
   }
 
   .hero-floating-badge:nth-child(2n) {
     background: linear-gradient(180deg, #f7ffb2, #ffe0a2);
-    transform: rotate(5deg);
-    animation-delay: -1.5s;
   }
 
   .hero-floating-badge:nth-child(3n) {
     background: linear-gradient(180deg, #d7ecff, #cfd8ff);
-    transform: rotate(-3deg);
-    animation-delay: -3s;
   }
 
   .hero-cover-card {
@@ -1738,16 +1769,16 @@
     align-items: center;
     width: 100%;
     min-width: 0;
-    min-height: 104px;
-    padding: 8px;
+    min-height: 100px;
+    padding: 8px 8px 20px;
     border-radius: 12px;
     background: linear-gradient(180deg, rgba(255, 251, 223, 0.95), rgba(245, 239, 255, 0.9));
     border: 2px solid #121521;
-    box-shadow: var(--header-sticker-shadow);
+    box-shadow: 0 3px 0 rgba(17, 20, 34, 0.14);
     align-self: stretch;
     justify-self: stretch;
-    transform: rotate(-2deg);
-    transition: transform 0.28s ease;
+    overflow-x: clip;
+    overflow-clip-margin: 12px;
   }
 
   .hero-cover-card::before {
@@ -1775,12 +1806,11 @@
   .hero-cover-card img {
     width: 100%;
     max-width: none;
-    height: 100%;
+    height: 76px;
     aspect-ratio: auto;
     object-fit: contain;
     margin: 0;
-    filter: drop-shadow(0 10px 18px rgba(70, 100, 255, 0.24));
-    flex: 1 1 auto;
+    flex: 0 0 auto;
     position: relative;
     z-index: 2;
   }
@@ -1802,8 +1832,16 @@
     height: calc(100% - 12px);
     pointer-events: none;
     opacity: 0.7;
-    animation: hero-cover-orbit-rotate 18s linear infinite;
     z-index: 1;
+    transform-origin: center;
+    animation: hero-cover-orbit-spin 24s linear infinite;
+    animation-play-state: paused;
+  }
+
+  .hero-cover-orbit-text.is-orbit-visible { animation-play-state: running; }
+
+  @keyframes hero-cover-orbit-spin {
+    to { transform: rotate(360deg); }
   }
 
   .hero-cover-orbit-text text {
@@ -1830,15 +1868,6 @@
     z-index: 4;
   }
 
-  @keyframes hero-cover-orbit-rotate {
-    from {
-      transform: rotate(0deg);
-    }
-    to {
-      transform: rotate(360deg);
-    }
-  }
-
   .hero-pill,
   .hero-sticker {
     display: inline-flex;
@@ -1854,11 +1883,12 @@
   }
 
   .hero-pill {
-    padding: 7px 12px;
-    border-radius: 999px;
-    font-size: 0.78rem;
-    margin-bottom: 8px;
-    transform: rotate(-2deg);
+    padding: 5px 9px;
+    border-radius: 8px 8px 8px 3px;
+    font-size: 0.7rem;
+    margin: 0 4px 6px 0;
+    vertical-align: middle;
+    box-shadow: 0 3px 0 rgba(17, 20, 34, 0.14);
   }
 
   .hero-title {
@@ -1872,11 +1902,11 @@
     max-width: min(100%, 860px);
     display: inline-block;
     width: fit-content;
-    padding: 8px 14px;
+    padding: 7px 12px;
     border: 2px solid #121521;
-    border-radius: 18px 18px 18px 8px;
+    border-radius: 14px 14px 14px 5px;
     background: linear-gradient(180deg, rgba(255, 244, 184, 0.98), rgba(255, 224, 146, 0.94));
-    box-shadow: var(--header-sticker-shadow);
+    box-shadow: 0 3px 0 rgba(17, 20, 34, 0.14);
   }
 
   .hero-subtitle {
@@ -1887,11 +1917,11 @@
     line-height: 1.62;
     display: inline-block;
     width: fit-content;
-    padding: 10px 14px;
+    padding: 8px 12px;
     border: 2px solid #121521;
     border-radius: 16px 16px 16px 6px;
     background: linear-gradient(180deg, rgba(245, 249, 255, 0.97), rgba(227, 236, 255, 0.93));
-    box-shadow: 0 5px 0 rgba(17, 20, 34, 0.12);
+    box-shadow: 0 2px 0 rgba(17, 20, 34, 0.1);
   }
 
   .hero-subnote {
@@ -1902,17 +1932,16 @@
     line-height: 1.55;
     display: inline-block;
     width: fit-content;
-    padding: 8px 12px;
-    border: 2px dashed rgba(18, 21, 33, 0.28);
-    border-radius: 14px;
+    padding: 6px 10px;
+    border: 1px dashed rgba(18, 21, 33, 0.28);
+    border-radius: 8px;
     background: linear-gradient(180deg, rgba(255, 248, 227, 0.95), rgba(255, 236, 201, 0.92));
-    box-shadow: 0 4px 0 rgba(17, 20, 34, 0.1);
   }
 
   .hero-action-list {
     display: flex;
     flex-wrap: wrap;
-    gap: 7px;
+    gap: 7px 8px;
     margin-top: 10px;
     align-items: center;
   }
@@ -1921,35 +1950,47 @@
     position: relative;
     display: inline-flex;
     align-items: center;
-    gap: 8px;
-    padding: 6px 10px;
-    border-radius: 999px;
-    border: 2px solid #121521;
+    gap: 6px;
+    min-height: 34px;
+    padding: 5px 9px;
+    border-radius: 9px 9px 9px 3px;
+    border: 1.5px solid #121521;
     background: linear-gradient(180deg, rgba(255, 245, 178, 0.96), rgba(255, 222, 141, 0.92));
     color: #182039;
     font-size: 0.8rem;
     font-weight: 800;
     text-decoration: none;
-    box-shadow: var(--header-sticker-shadow);
+    box-shadow: 0 3px 0 rgba(17, 20, 34, 0.14);
     transition: color 0.2s ease, border-color 0.2s ease;
-    transform: rotate(-3deg);
   }
 
   .hero-action-btn:nth-child(2n) {
-    transform: rotate(2deg);
     background: var(--header-sticker-paper-alt);
   }
 
   .hero-action-btn:nth-child(3n) {
-    transform: rotate(-1deg);
     background: var(--header-sticker-paper-soft);
   }
 
   .hero-action-btn:hover {
-    transform: none;
-    box-shadow: 0 4px 0 rgba(17, 20, 34, 0.14);
+    box-shadow: 0 2px 0 rgba(17, 20, 34, 0.14);
     color: #182039;
     border-color: #121521;
+  }
+
+  @media (min-width: 1360px) {
+    .hero-subtitle,
+    .hero-subnote {
+      display: block;
+      width: 100%;
+      max-width: none;
+    }
+
+    .hero-action-btn,
+    .hero-highlight {
+      flex: 1 1 auto;
+      justify-content: center;
+    }
   }
 
   .hero-sticker-stack {
@@ -1966,27 +2007,26 @@
   .hero-sticker {
     min-width: 0;
     width: 100%;
-    padding: 6px 8px;
-    border-radius: 14px 14px 14px 6px;
-    font-size: 0.72rem;
-    transform-origin: center;
-    transition: transform 0.24s ease, box-shadow 0.24s ease;
-    box-shadow: var(--header-sticker-shadow);
+    min-height: 30px;
+    padding: 5px 4px;
+    border: 1.5px solid #121521;
+    border-radius: 8px 8px 8px 3px;
+    font-size: 0.66rem;
+    letter-spacing: 0.03em;
+    transition: none;
+    box-shadow: 0 2px 0 rgba(17, 20, 34, 0.14);
   }
 
   .sticker-pink {
     background: #ff9fc9;
-    transform: rotate(9deg);
   }
 
   .sticker-yellow {
     background: #fff2a4;
-    transform: rotate(-7deg);
   }
 
   .sticker-blue {
     background: #9ad8ff;
-    transform: rotate(6deg);
   }
 
   .hero-stats {
@@ -2000,16 +2040,16 @@
   .hero-stat {
     display: flex;
     flex-direction: column;
-    gap: 4px;
+    gap: 3px;
     justify-content: center;
     min-height: 40px;
     padding: 5px 6px;
-    border-radius: 12px;
+    border-radius: 8px;
     background: linear-gradient(180deg, rgba(255, 251, 236, 0.94), rgba(237, 243, 255, 0.9));
-    border: 2px solid #121521;
+    border: 1px solid rgba(18, 21, 33, 0.3);
     color: #182039;
     text-align: center;
-    box-shadow: var(--header-sticker-shadow);
+    box-shadow: 0 2px 0 rgba(17, 20, 34, 0.1);
     backdrop-filter: none;
     transition: none;
   }
@@ -2028,15 +2068,13 @@
   }
 
   .header-tabbar {
-    grid-area: tabs;
     display: flex;
-    flex-wrap: nowrap;
+    flex-wrap: wrap;
     gap: 6px;
     align-items: center;
     margin: 0;
     padding: 2px 0 0;
-    overflow-x: auto;
-    overflow-y: hidden;
+    overflow: visible;
     white-space: nowrap;
     scrollbar-width: none;
     -ms-overflow-style: none;
@@ -2055,8 +2093,8 @@
   }
 
   .hero-board-main .header-tabbar {
-    margin-top: 12px;
-    padding: 10px 0 0;
+    margin-top: 10px;
+    padding: 8px 0 3px;
     border-top: 1px dashed var(--header-top-divider);
   }
 
@@ -2069,33 +2107,29 @@
     display: inline-flex;
     align-items: center;
     gap: 5px;
-    flex-shrink: 0;
-    min-height: 30px;
-    padding: 3px 9px;
-    border: 2px solid #121521;
-    border-radius: 999px;
+    flex: 1 1 auto;
+    justify-content: center;
+    min-height: 36px;
+    padding: 5px 9px;
+    border: 1.5px solid #121521;
+    border-radius: 9px 9px 9px 3px;
     background: var(--header-sticker-paper);
     color: #182039;
     font-size: 0.74rem;
     font-weight: 700;
     cursor: pointer;
-    box-shadow: var(--header-sticker-shadow);
+    box-shadow: 0 3px 0 rgba(17, 20, 34, 0.14);
     transition: color 0.2s ease, border-color 0.2s ease;
-    transform: rotate(1deg);
   }
 
   .nav-button:nth-child(2n) {
     background: var(--header-sticker-paper-alt);
-    transform: rotate(-2deg);
   }
 
   .nav-button:nth-child(3n) {
     background: var(--header-sticker-paper-soft);
-    transform: rotate(1.5deg);
   }
 
-  .nav-button::before,
-  .hero-action-btn::before,
   .recent-sites-title::before {
     content: "";
     position: absolute;
@@ -2112,11 +2146,25 @@
 
   .nav-button:hover,
   .nav-button.active {
-    transform: none;
-    box-shadow: 0 4px 0 rgba(17, 20, 34, 0.14);
+    box-shadow: 0 2px 0 rgba(17, 20, 34, 0.14);
     background: linear-gradient(180deg, rgba(255, 233, 146, 0.98), rgba(255, 197, 119, 0.92));
     border-color: #121521;
     color: #182039;
+  }
+
+  .nav-button.active {
+    box-shadow: inset 0 -3px 0 rgba(124, 73, 4, 0.32), 0 2px 0 rgba(17, 20, 34, 0.14);
+  }
+
+  .nav-button:focus-visible,
+  .hero-action-btn:focus-visible {
+    outline: 2px solid #355cff;
+    outline-offset: 3px;
+  }
+
+  .nav-button-label {
+    min-width: 0;
+    white-space: nowrap;
   }
 
   .nav-button svg {
@@ -2135,6 +2183,18 @@
     color: inherit;
   }
 
+  /* 两栏和窄桌面：按钮收紧一点，尽量保持一行（放在基础规则之后才能覆盖内边距） */
+  @media (min-width: 769px) and (max-width: 1359px) {
+    .header-tabbar {
+      gap: 4px;
+    }
+
+    .nav-button {
+      padding-left: 6px;
+      padding-right: 6px;
+    }
+  }
+
   .page {
     display: none;
   }
@@ -2143,21 +2203,6 @@
     display: block;
     width: 100%;
     margin-top: 0;
-  }
-
-
-  .hero-board:hover .hero-cover-card,
-  .hero-board:hover .hero-stat {
-    transform: none;
-    box-shadow: none;
-  }
-
-  .hero-board:hover .hero-sticker {
-    transform: none;
-  }
-
-  .hero-board:hover .hero-floating-badge {
-    box-shadow: none;
   }
 
   .page-shell {
@@ -2351,6 +2396,7 @@
   }
 
   #site-list {
+    position: relative;
     list-style: none;
     margin: 0;
     padding: 0;
@@ -2360,6 +2406,11 @@
     color: var(--header-top-text-muted);
     box-sizing: border-box;
     scrollbar-width: thin;
+    overscroll-behavior-y: contain;
+    touch-action: pan-y;
+    -webkit-overflow-scrolling: touch;
+    scroll-behavior: auto;
+    overflow-anchor: none;
   }
 
   .header-recent #site-list {
@@ -2418,6 +2469,32 @@
     color: var(--header-top-text-muted);
   }
 
+  .recent-sites-status {
+    display: block;
+    font-size: 0.85rem;
+    color: var(--header-top-text-muted);
+  }
+
+  .recent-sites-skeleton {
+    display: block;
+    width: 92%;
+    height: 10px;
+    margin-top: 10px;
+    border-radius: 999px;
+    background: currentColor;
+    opacity: 0.12;
+    animation: recent-sites-pulse 1.5s ease-in-out infinite;
+  }
+
+  .recent-sites-skeleton:last-child {
+    width: 65%;
+    animation-delay: 0.2s;
+  }
+
+  @keyframes recent-sites-pulse {
+    50% { opacity: 0.28; }
+  }
+
   #lbl {
     padding: 12px 14px;
     border-radius: 16px;
@@ -2440,7 +2517,8 @@
     box-shadow: 0 5px 0 rgba(17, 20, 34, 0.12);
   }
 
-  #date {
+  #date,
+  .welcome-loading-detail {
     display: block;
     margin-top: 6px;
     font-size: 0.82rem;
@@ -2469,11 +2547,14 @@
   }
 
   .top-bilibili-block {
-    margin-top: 0;
-    min-height: clamp(138px, 16vw, 176px);
+    margin: 0;
+    width: 100%;
+    height: var(--top-media-height);
+    min-height: var(--top-media-height);
+    max-height: var(--top-media-height);
   }
 
-  #search-input {
+  #ndh-header-search-input {
     flex: 1 1 auto;
     width: auto;
     min-width: 0;
@@ -2487,12 +2568,12 @@
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.75);
   }
 
-  #search-input:focus {
+  #ndh-header-search-input:focus {
     outline: none;
     box-shadow: 0 0 0 4px rgba(94, 149, 255, 0.18);
   }
 
-  #search-button {
+  #ndh-header-search-button {
     flex: 0 0 52px;
     padding: 0 14px;
     border: 2px solid #121521;
@@ -2506,18 +2587,18 @@
     transition: transform 0.25s ease;
   }
 
-  #search-button:hover {
+  #ndh-header-search-button:hover {
     transform: translateY(-2px);
   }
 
-  #search-results {
+  #ndh-header-search-results {
     position: fixed;
     top: 12%;
     left: 50%;
     transform: translateX(-50%);
     width: min(860px, calc(100% - 20px));
     max-height: 72vh;
-    overflow-y: auto;
+    overflow: hidden;
     padding: 14px;
     border: 2px solid #121521;
     border-radius: 18px;
@@ -2527,31 +2608,21 @@
       10px 10px 0 rgba(18, 21, 33, 0.16);
     color: #161a29;
     z-index: 1000;
-    flex-wrap: wrap;
-    gap: 14px;
-    justify-content: center;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 12px;
     text-align: left;
     backdrop-filter: blur(18px);
   }
 
-  #search-results::before {
-    content: "";
-    position: absolute;
-    top: -10px;
-    left: 22px;
-    width: 92px;
-    height: 28px;
-    border-radius: 10px;
-    background: rgba(255, 245, 187, 0.9);
-    border: 1px solid rgba(18, 21, 33, 0.12);
-    box-shadow: 0 6px 12px rgba(17, 20, 34, 0.12);
-    transform: rotate(-4deg);
-    z-index: 1;
-    pointer-events: none;
+  #ndh-header-search-results::before {
+    display: none;
   }
 
   .results-header {
     display: none;
+    flex: 0 0 auto;
     width: 100%;
     margin-bottom: 2px;
     font-size: 1rem;
@@ -2560,13 +2631,77 @@
     text-align: center;
   }
 
+  .ndh-results-list {
+    display: grid;
+    flex: 1 1 auto;
+    min-height: 0;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 0 8px 8px 0;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12px;
+    width: 100%;
+  }
+
   .result-item {
-    width: min(200px, 100%);
+    width: auto;
+    min-width: 0;
     padding: 12px;
     border: 2px solid #171b2c;
     border-radius: 16px;
     background: linear-gradient(180deg, #ffffff, #eef2ff);
     box-shadow: 6px 6px 0 rgba(16, 20, 36, 0.18);
+  }
+
+  .result-meta {
+    display: block;
+    margin-top: 4px;
+    font-size: 0.68rem;
+    font-weight: 600;
+    line-height: 1.35;
+    opacity: 0.65;
+  }
+
+  .results-empty {
+    width: 100%;
+    padding: 24px 12px;
+    text-align: center;
+    color: #576078;
+  }
+
+  .results-pages {
+    display: flex;
+    flex: 0 0 auto;
+    flex-wrap: nowrap;
+    justify-content: center;
+    align-items: center;
+    gap: 6px;
+    width: 100%;
+    padding-top: 2px;
+  }
+
+  .results-page-button {
+    min-width: 34px;
+    min-height: 32px;
+    padding: 5px 9px;
+    border: 1px solid rgba(18, 21, 33, 0.28);
+    border-radius: 999px;
+    background: rgba(255, 255, 255, 0.82);
+    color: #182039;
+    font-size: 0.78rem;
+    font-weight: 800;
+    line-height: 1;
+    cursor: pointer;
+  }
+
+  .results-page-button:hover:not(:disabled) {
+    border-color: #182039;
+    background: #ffd67b;
+  }
+
+  .results-page-button:disabled {
+    cursor: default;
+    opacity: 0.42;
   }
 
   .result-title {
@@ -2587,7 +2722,7 @@
     word-break: break-all;
   }
 
-  #overlay {
+  #ndh-header-search-overlay {
     display: none;
     position: fixed;
     inset: 0;
@@ -3209,22 +3344,23 @@
     right: 12px;
   }
 
+  /* 外层不再加白框和黑边：容器透明，bilibili.html 里的电视机机身本身就是这张“卡片” */
   .bilibiliindex {
     display: flex;
     align-items: center;
     justify-content: center;
     position: relative;
     overflow: hidden;
-    margin: auto;
+    margin: 0;
     width: 100%;
-    min-height: clamp(136px, 16vw, 172px);
-    padding: 6px;
-    border-radius: 16px;
-    border: 2px solid rgba(18, 21, 33, 0.92);
-    background:
-      linear-gradient(135deg, rgba(246, 249, 255, 0.92), rgba(231, 237, 255, 0.94)),
-      #fff;
-    box-shadow: 6px 6px 0 rgba(17, 20, 34, 0.18);
+    height: var(--top-media-height);
+    min-height: var(--top-media-height);
+    max-height: var(--top-media-height);
+    padding: 0;
+    border-radius: 12px;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
   }
 
   .bilibili-frame {
@@ -3242,7 +3378,7 @@
 
   .bilibili-cover {
     position: absolute;
-    inset: 6px;
+    inset: 0;
     z-index: 2;
     display: flex;
     flex-direction: column;
@@ -3590,24 +3726,6 @@
     }
   }
 
-  @keyframes hero-orbit-float {
-    0%, 100% {
-      transform: translate3d(0, 0, 0) scale(1);
-    }
-    50% {
-      transform: translate3d(0, -6px, 0) scale(1.03);
-    }
-  }
-
-  @keyframes hero-badge-bob {
-    0%, 100% {
-      translate: 0 0;
-    }
-    50% {
-      translate: 0 -4px;
-    }
-  }
-
   body::-webkit-scrollbar {
     display: none;
   }
@@ -3762,16 +3880,16 @@
     --header-top-divider: rgba(255, 255, 255, 0.12);
     --top-media-height: clamp(182px, 17vw, 212px);
     --header-sticker-shadow: 0 6px 0 rgba(2, 4, 12, 0.32);
-    --header-sticker-paper: linear-gradient(180deg, rgba(255, 223, 118, 0.96), rgba(255, 183, 91, 0.92));
-    --header-sticker-paper-alt: linear-gradient(180deg, rgba(161, 203, 255, 0.96), rgba(108, 146, 255, 0.92));
-    --header-sticker-paper-soft: linear-gradient(180deg, rgba(255, 205, 176, 0.94), rgba(255, 168, 138, 0.9));
+    --header-sticker-paper: linear-gradient(180deg, #c4ddf8, #a6c6ed);
+    --header-sticker-paper-alt: linear-gradient(180deg, #d4cff5, #b7afe0);
+    --header-sticker-paper-soft: linear-gradient(180deg, #c3e9e0, #a4d3c9);
+    background-color: #121821;
+    background-image: none !important;
   }
 
   body.io-black-mode .header-top {
     border-color: var(--ndh-border-soft);
-    background:
-      linear-gradient(180deg, rgba(44, 46, 47, 0.82), rgba(27, 29, 31, 0.92)),
-      var(--ndh-bg);
+    background-color: #171f2b;
     box-shadow: none;
   }
 
@@ -3819,8 +3937,32 @@
   }
 
   body.io-black-mode .hero-board::before {
-    background: linear-gradient(90deg, rgba(255, 214, 96, 0.72), rgba(111, 141, 255, 0.66));
+    background: linear-gradient(90deg, #a7c7ee, #b8ade0);
     opacity: 0.82;
+  }
+
+  body.io-black-mode .hero-board::after {
+    background: linear-gradient(90deg, rgba(140, 166, 225, 0.24), rgba(160, 218, 206, 0.24));
+  }
+
+  body.io-black-mode .hero-pill,
+  body.io-black-mode .hero-floating-badge,
+  body.io-black-mode .hero-action-btn,
+  body.io-black-mode .sticker-blue {
+    background: var(--header-sticker-paper);
+    color: #172138;
+  }
+
+  body.io-black-mode .hero-floating-badge:nth-child(2n),
+  body.io-black-mode .hero-action-btn:nth-child(2n),
+  body.io-black-mode .sticker-pink {
+    background: var(--header-sticker-paper-alt);
+  }
+
+  body.io-black-mode .hero-floating-badge:nth-child(3n),
+  body.io-black-mode .hero-action-btn:nth-child(3n),
+  body.io-black-mode .sticker-yellow {
+    background: var(--header-sticker-paper-soft);
   }
 
   body.io-black-mode .hero-highlight {
@@ -3830,14 +3972,14 @@
   }
 
   body.io-black-mode .hero-highlight i {
-    color: #ffd76f;
+    color: #a5ceff;
   }
 
   body.io-black-mode .hero-title {
-    color: #f5f7ff;
+    color: #182039;
     text-shadow: none;
-    background: linear-gradient(180deg, rgba(255, 214, 108, 0.96), rgba(255, 180, 86, 0.92));
-    box-shadow: var(--header-sticker-shadow);
+    background: var(--header-sticker-paper);
+    box-shadow: 0 3px 0 rgba(2, 4, 12, 0.28);
   }
 
   body.io-black-mode .hero-subtitle {
@@ -3847,30 +3989,30 @@
   }
 
   body.io-black-mode .hero-subnote {
-    color: rgba(231, 237, 255, 0.78);
+    color: #c3d0e4;
     border-color: rgba(255, 255, 255, 0.14);
-    background: linear-gradient(180deg, rgba(43, 34, 28, 0.88), rgba(31, 25, 22, 0.92));
+    background: linear-gradient(180deg, #243044, #1c2637);
   }
 
   body.io-black-mode .hero-action-btn,
   body.io-black-mode .nav-button,
-  body.io-black-mode #search-input,
-  body.io-black-mode #search-results,
+  body.io-black-mode #ndh-header-search-input,
+  body.io-black-mode #ndh-header-search-results,
   body.io-black-mode .result-item {
     border-color: rgba(255, 255, 255, 0.12);
   }
 
-  body.io-black-mode #search-results {
+  body.io-black-mode #ndh-header-search-results {
     background: linear-gradient(180deg, rgba(19, 24, 40, 0.96), rgba(13, 17, 30, 0.94));
     box-shadow:
       0 18px 36px rgba(2, 4, 12, 0.42),
       8px 8px 0 rgba(5, 8, 18, 0.3);
     color: #e9eeff;
-    backdrop-filter: blur(12px);
+    backdrop-filter: none;
   }
 
-  body.io-black-mode #search-results::before {
-    background: rgba(255, 214, 96, 0.78);
+  body.io-black-mode #ndh-header-search-results::before {
+    background: #b6cbea;
     border-color: rgba(255, 255, 255, 0.08);
     box-shadow: 0 10px 18px rgba(1, 2, 10, 0.34);
   }
@@ -3892,23 +4034,27 @@
   body.io-black-mode .hero-action-btn:hover,
   body.io-black-mode .nav-button:hover,
   body.io-black-mode .nav-button.active {
-    background: linear-gradient(180deg, rgba(255, 222, 111, 0.98), rgba(255, 174, 85, 0.92));
+    background: linear-gradient(180deg, #b0daf8, #86b9e6);
     color: #141929;
-    box-shadow: 0 4px 0 rgba(2, 4, 12, 0.28);
+    box-shadow: 0 2px 0 rgba(2, 4, 12, 0.28);
+  }
+
+  body.io-black-mode .nav-button.active {
+    box-shadow: inset 0 -3px 0 #4576a6, 0 2px 0 rgba(2, 4, 12, 0.28);
   }
 
   body.io-black-mode .hero-cover-card {
-    background: linear-gradient(180deg, rgba(32, 39, 64, 0.96), rgba(19, 24, 40, 0.94));
-    box-shadow: var(--header-sticker-shadow);
+    background: linear-gradient(180deg, #dbe5f2, #c1cee3);
+    box-shadow: 0 3px 0 rgba(2, 4, 12, 0.28);
   }
 
   body.io-black-mode .hero-cover-card::before {
-    background: rgba(255, 214, 96, 0.78);
+    background: #b8c9e5;
     border-color: rgba(255, 255, 255, 0.06);
   }
 
   body.io-black-mode .hero-cover-label {
-    color: var(--header-top-text);
+    color: #182039;
   }
 
   body.io-black-mode .hero-backdrop-word {
@@ -3919,11 +4065,20 @@
     background: linear-gradient(180deg, rgba(28, 35, 62, 0.96), rgba(15, 20, 35, 0.94));
     color: #eef3ff;
     border-color: rgba(255, 255, 255, 0.1);
-    box-shadow: var(--header-sticker-shadow);
+    box-shadow: 0 2px 0 rgba(2, 4, 12, 0.28);
   }
 
   body.io-black-mode .recent-sites-title {
     color: #141929;
+    background: var(--header-sticker-paper-alt);
+  }
+
+  body.io-black-mode .recent-sites-title::before {
+    background: #bcdbe8;
+  }
+
+  body.io-black-mode .header-recent::before {
+    background: linear-gradient(90deg, rgba(161, 203, 255, 0.48), rgba(184, 173, 224, 0.34));
   }
 
   body.io-black-mode #site-list li {
@@ -4023,8 +4178,7 @@
   body.io-black-mode #lbl {
     border-color: rgba(255, 255, 255, 0.1);
     background:
-      radial-gradient(circle at top left, rgba(255, 227, 114, 0.22), transparent 32%),
-      linear-gradient(135deg, rgba(34, 42, 68, 0.98), rgba(19, 24, 40, 0.96) 60%, rgba(42, 26, 58, 0.98));
+      linear-gradient(135deg, #25354c, #1b2639 60%, #282d48);
     color: #edf1ff;
     box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.06);
   }
@@ -4033,18 +4187,19 @@
     color: #9cadde;
   }
 
-  body.io-black-mode #search-input {
+  body.io-black-mode #ndh-header-search-input {
     background: #151b2d;
     color: #eef3ff;
     box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
   }
 
-  body.io-black-mode #search-button {
+  body.io-black-mode #ndh-header-search-button {
     color: #121521;
+    background: linear-gradient(135deg, #a6d3f5, #b8dcd4);
     box-shadow: 0 6px 0 rgba(4, 6, 14, 0.28);
   }
 
-  body.io-black-mode #search-results {
+  body.io-black-mode #ndh-header-search-results {
     background: rgba(14, 18, 31, 0.95);
     color: #eef3ff;
     box-shadow: 0 22px 60px rgba(0, 0, 0, 0.48);
@@ -4124,14 +4279,6 @@
     background: transparent;
   }
 
-  body.io-black-mode .bilibiliindex {
-    border-color: rgba(255, 255, 255, 0.08);
-    background:
-      linear-gradient(135deg, rgba(28, 34, 57, 0.94), rgba(18, 23, 39, 0.96)),
-      #151a2a;
-    box-shadow: 6px 6px 0 rgba(5, 8, 18, 0.24);
-  }
-
   body.io-black-mode .bilibili-cover {
     background:
       radial-gradient(circle at 16% 18%, rgba(255, 255, 255, 0.12), transparent 54%),
@@ -4163,6 +4310,8 @@
   }
 
   @media (prefers-reduced-motion: reduce) {
+    .hero-cover-orbit-text,
+    .recent-sites-skeleton,
     .bilibili-cover,
     .bilibili-cover-progress i,
     .bilibili-cover-status::before {
@@ -4258,273 +4407,235 @@
   .time-page-shell {
     height: 100%;
     min-height: 0;
+    min-width: 0;
     display: flex;
+    container: ndh-clock-shell / size;
   }
 
   .time-component-card {
     flex: 1 1 auto;
     min-height: 0;
-  }
-
-  .time-clock {
-    flex: 1 1 auto;
-    min-height: 0;
-    display: flex;
-    flex-direction: column;
-    align-items: stretch;
-    justify-content: center;
-    gap: 14px;
-    padding: 6px 6px 10px;
-  }
-
-  .time-component-card {
+    min-width: 0;
+    width: 100%;
+    height: 100%;
+    display: grid;
+    grid-template-rows: auto auto minmax(0, 1fr) auto;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 22px;
     border: 2px solid var(--sticker-border-strong);
+    color: var(--header-top-text);
     background:
-      radial-gradient(circle at 14% 18%, rgba(255, 228, 150, 0.34), transparent 56%),
-      radial-gradient(circle at 86% 26%, rgba(170, 210, 255, 0.34), transparent 58%),
-      linear-gradient(135deg, rgba(255, 255, 255, 0.98), rgba(239, 243, 255, 0.92));
-    box-shadow:
-      0 18px 36px rgba(71, 90, 148, 0.14),
-      10px 10px 0 rgba(17, 21, 33, 0.1);
-    position: relative;
-  }
-
-  .time-component-card::before,
-  .time-component-card::after {
-    content: "";
-    position: absolute;
-    top: 10px;
-    width: 64px;
-    height: 18px;
-    border-radius: 999px;
-    background: rgba(255, 255, 255, 0.58);
-    border: 1px solid rgba(17, 21, 33, 0.12);
-    box-shadow: 0 8px 16px rgba(10, 12, 22, 0.12);
-    transform: rotate(-6deg);
-    pointer-events: none;
-  }
-
-  .time-component-card::before {
-    left: 14px;
-  }
-
-  .time-component-card::after {
-    right: 14px;
-    transform: rotate(7deg);
-  }
-
-  body.io-black-mode .time-component-card::before,
-  body.io-black-mode .time-component-card::after {
-    background: rgba(255, 255, 255, 0.12);
-    border-color: rgba(255, 255, 255, 0.12);
+      radial-gradient(ellipse at top left, rgba(255, 225, 139, 0.22), transparent 60%),
+      linear-gradient(145deg, #fffcf4, #edf3ff);
+    overflow: hidden;
   }
 
   body.io-black-mode .time-component-card {
-    background:
-      radial-gradient(circle at 14% 18%, rgba(255, 228, 150, 0.14), transparent 58%),
-      radial-gradient(circle at 86% 26%, rgba(170, 210, 255, 0.14), transparent 60%),
-      linear-gradient(135deg, rgba(20, 24, 40, 0.98), rgba(13, 17, 30, 0.94));
+    background: linear-gradient(145deg, #202b3e, #121b2b);
+    color: #f1f5ff;
   }
 
-  .time-meta {
-    display: grid;
-    grid-template-columns: auto 1fr auto;
+  .time-heading,
+  .time-meta,
+  .time-footer {
+    display: flex;
     align-items: center;
+    justify-content: space-between;
+    gap: 6px 10px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+
+  .time-heading {
+    font-size: 10px;
+    font-weight: 800;
+    letter-spacing: 0.12em;
+    line-height: 1.5;
+  }
+
+  .time-format {
+    padding: 1px 6px;
+    border: 1px solid currentColor;
+    border-radius: 999px;
+  }
+
+  .time-date {
+    font-size: 14px;
+    font-weight: 800;
+    font-variant-numeric: tabular-nums;
+    letter-spacing: 0.02em;
+  }
+
+  .time-weekday {
+    font-size: 12px;
+    font-weight: 700;
+  }
+
+  .time-clock {
+    position: relative;
+    min-height: 0;
+    min-width: 0;
+    container: ndh-clock / size;
+  }
+
+  .time-units {
+    position: absolute;
+    inset: 0;
+    display: grid;
+    grid-template-rows: repeat(3, minmax(0, 1fr));
     gap: 10px;
-    padding: 10px 12px;
-    border-radius: 18px;
-    border: 1px dashed rgba(17, 21, 33, 0.14);
-    background: rgba(255, 255, 255, 0.78);
-    color: var(--header-top-text);
   }
 
-  body.io-black-mode .time-meta {
-    border-color: rgba(255, 255, 255, 0.12);
-    background: rgba(17, 21, 33, 0.52);
-    color: rgba(242, 246, 255, 0.92);
-  }
-
-  .time-chip {
-    display: inline-flex;
+  .time-unit {
+    container: ndh-time-unit / size;
+    display: flex;
+    flex-direction: column;
     align-items: center;
     justify-content: center;
-    padding: 6px 10px;
-    border-radius: 999px;
-    border: 1px solid rgba(17, 21, 33, 0.12);
-    background: rgba(255, 255, 255, 0.88);
+    gap: 6px;
+    min-width: 0;
+    min-height: 0;
+    padding: 8px;
+    border: 1.5px solid var(--sticker-border-strong);
+    border-radius: 16px;
+    background: linear-gradient(150deg, #fff5b8, #ffe2a8);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65);
+    color: #1b2336;
+  }
+
+  .time-unit-minutes {
+    background: linear-gradient(150deg, #deedff, #c9dbff);
+  }
+
+  .time-unit-seconds {
+    background: linear-gradient(150deg, #fffaf0, #f3e8e4);
+  }
+
+  .time-value {
+    flex: 0 0 auto;
+    font-family: ui-rounded, "SF Pro Rounded", system-ui, sans-serif;
+    font-variant-numeric: tabular-nums;
+    font-size: min(68cqw, calc(100cqh - 24px));
     font-weight: 800;
-    font-size: 0.76rem;
-    letter-spacing: 0.02em;
+    letter-spacing: -0.04em;
+    line-height: 1;
+  }
+
+  .time-unit-label {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    flex: 0 0 auto;
+    font-size: 11px;
+    font-weight: 750;
+    letter-spacing: 0.08em;
+    line-height: 1;
+  }
+
+  .time-unit-label span {
+    font-size: 9px;
+    letter-spacing: 0.16em;
+  }
+
+  .time-footer {
+    color: var(--header-top-text-muted);
+    font-size: 10px;
+    font-weight: 600;
+    line-height: 1.4;
+  }
+
+  .time-footer [data-time-tz] {
+    overflow-wrap: anywhere;
+    min-width: 0;
+  }
+
+  .time-status {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
     white-space: nowrap;
   }
 
-  body.io-black-mode .time-chip {
-    border-color: rgba(255, 255, 255, 0.12);
-    background: rgba(35, 43, 70, 0.62);
-    color: rgba(242, 246, 255, 0.92);
+  .time-status::before {
+    content: "";
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: #258568;
   }
 
-  .time-chip-strong {
-    background: rgba(53, 92, 255, 0.12);
-    border-color: rgba(53, 92, 255, 0.22);
-    color: #2447b8;
+  body.io-black-mode .time-unit {
+    background: linear-gradient(150deg, #2b405b, #1e2f45);
+    color: #dfedff;
+    border-color: rgba(180, 211, 255, 0.3);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
   }
 
-  body.io-black-mode .time-chip-strong {
-    background: rgba(143, 184, 255, 0.18);
-    border-color: rgba(143, 184, 255, 0.22);
-    color: rgba(242, 246, 255, 0.92);
+  body.io-black-mode .time-unit-minutes {
+    background: linear-gradient(150deg, #353451, #27273f);
+    color: #e8e4ff;
+    border-color: rgba(200, 192, 244, 0.3);
   }
 
-  .time-chip-right {
-    justify-self: end;
+  body.io-black-mode .time-unit-seconds {
+    background: linear-gradient(150deg, #244340, #1b302f);
+    color: #d8f5eb;
+    border-color: rgba(163, 218, 201, 0.3);
   }
 
-  .time-row {
-    display: flex;
-    justify-content: center;
-    align-items: center;
-    gap: clamp(10px, 1.6vw, 18px);
+  body.io-black-mode .time-status::before {
+    background: #8de1be;
   }
 
-  .time-row-main {
-    flex: 1 1 auto;
-    align-items: center;
-  }
-
-  .time-row-sec {
-    flex: 0 0 auto;
-    align-items: center;
-  }
-
-  .time-digit {
-    position: relative;
-    width: clamp(62px, 11vw, 124px);
-    height: clamp(84px, 14vw, 156px);
-    border-radius: clamp(12px, 1.8vw, 18px);
-    background: rgba(255, 255, 255, 0.96);
-    border: 1px solid var(--sticker-border-soft);
-    box-shadow: 0 10px 22px rgba(71, 90, 148, 0.12);
-    overflow: hidden;
-    text-align: center;
-    font-variant-numeric: tabular-nums;
-  }
-
-  body.io-black-mode .time-digit {
-    background: rgba(17, 21, 33, 0.72);
-    box-shadow: 0 10px 26px rgba(0, 0, 0, 0.26);
-  }
-
-  .time-digit .base {
-    position: absolute;
-    top: 50%;
-    left: 50%;
-    transform: translate(-50%, -52%);
-    font-size: clamp(54px, 9vw, 112px);
-    font-weight: 900;
-    line-height: 1;
-    color: var(--header-top-text);
-  }
-
-  body.io-black-mode .time-digit .base {
-    color: rgba(242, 246, 255, 0.92);
-  }
-
-  .time-digit .flap {
-    display: none;
-    position: absolute;
-    inset: 0 auto auto 0;
-    width: 100%;
-    height: 50%;
-    border-radius: clamp(12px, 1.8vw, 18px) clamp(12px, 1.8vw, 18px) 0 0;
-    background: rgba(255, 255, 255, 0.96);
-    backface-visibility: hidden;
-    transform-origin: 50% 100%;
-    overflow: hidden;
-  }
-
-  body.io-black-mode .time-digit .flap {
-    background: rgba(17, 21, 33, 0.72);
-  }
-
-  .time-digit .flap::before {
-    content: attr(data-content);
-    position: absolute;
-    left: 50%;
-    top: 100%;
-    transform: translate(-50%, -50%);
-    font-size: clamp(54px, 9vw, 112px);
-    font-weight: 900;
-    line-height: 1;
-    color: var(--header-top-text);
-  }
-
-  body.io-black-mode .time-digit .flap::before {
-    color: rgba(242, 246, 255, 0.92);
-  }
-
-  .time-digit .flap.back {
-    transform: rotateY(180deg);
-  }
-
-  .time-digit .flap.back::before {
-    transform: translate(-50%, -50%) rotateZ(180deg);
-  }
-
-  .time-digit .flap.over {
-    z-index: 2;
-  }
-
-  .time-digit .flap.under {
-    z-index: 1;
-  }
-
-  .time-digit .flap.ndh-flip-front {
-    animation: ndh-flip-front 320ms ease-in both;
-  }
-
-  .time-digit .flap.ndh-flip-back {
-    animation: ndh-flip-back 320ms ease-in both;
-  }
-
-  .time-digit .flap.ndh-flip-under {
-    animation: ndh-flip-under 320ms ease-in both;
-  }
-
-  @keyframes ndh-flip-front {
-    0% {
-      transform: rotateX(0deg);
-      filter: brightness(1);
-    }
-    100% {
-      transform: rotateX(-180deg);
-      filter: brightness(0.92);
+  @container ndh-clock (min-aspect-ratio: 5 / 4) {
+    .time-units {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      grid-template-rows: minmax(0, 1fr);
     }
   }
 
-  @keyframes ndh-flip-back {
-    0% {
-      transform: rotateY(180deg) rotateX(0deg);
-      filter: brightness(0.92);
+  @container ndh-clock (max-height: 280px) and (max-aspect-ratio: 5 / 4) {
+    .time-unit {
+      flex-direction: row;
+      gap: 12px;
     }
-    100% {
-      transform: rotateY(180deg) rotateX(180deg);
-      filter: brightness(1);
+
+    .time-value {
+      font-size: min(50cqw, 92cqh);
+    }
+
+    .time-unit-label {
+      flex-direction: column;
+      align-items: flex-start;
     }
   }
 
-  @keyframes ndh-flip-under {
-    0% {
-      filter: brightness(0.92);
+  @container ndh-clock-shell (max-height: 260px) {
+    .time-component-card {
+      grid-template-rows: auto minmax(0, 1fr) auto;
+      padding: 10px;
+      gap: 6px;
+      border-radius: 16px;
     }
-    100% {
-      filter: brightness(1);
+
+    .time-heading {
+      display: none;
+    }
+  }
+
+  @container ndh-time-unit (max-width: 90px) {
+    .time-unit-label span {
+      display: none;
     }
   }
 
 
 
-  @media (max-width: 1024px) {
+  /* 1359px 以下不再使用桌面三栏（七寸、十寸平板都在这个范围）：主视觉区、播放器、广告位上下排列。
+     其中 600–1359px 由文件末尾的两栏规则拼成左右两栏，599px 以下保持单列。 */
+  @media (max-width: 1359px) {
     #component-bg {
       --top-media-height: 196px;
     }
@@ -4609,7 +4720,6 @@
       grid-template-areas:
         "main"
         "aside"
-        "tabs"
         "media";
       align-items: start;
       min-height: auto;
@@ -4695,13 +4805,22 @@
     }
   }
 
-  @media (max-width: 800px) {
+  /* 手机端不显示电视机（横向的手机虽然更宽，同样属于手机端） */
+  @media (max-width: 800px), (max-width: 1359px) and (max-height: 479px) {
     .bilibiliindex {
       display: none;
     }
+
+    /* 电视机隐藏后，面板只剩一条空虚线，一并去掉 */
+    .header-top-side .header-bilibili-panel {
+      padding-top: 0;
+      border-top: 0;
+    }
   }
 
-  @media (max-width: 768px) {
+  /* 手机端（7 寸以下的屏幕）：一栏。除 768px 以下的窗口外，横向的手机也走这一套——
+     横屏手机宽度有 640–932px，但高度不到 480px，按宽度会和七寸平板分不开，所以加上高度条件。 */
+  @media (max-width: 768px), (max-width: 1359px) and (max-height: 479px) {
     #component-bg {
       --top-media-height: 154px;
     }
@@ -4887,46 +5006,6 @@
       min-height: 0;
     }
 
-    .header-top.is-page-active .header-page-region #time .time-clock {
-      gap: 10px;
-      padding: 4px 4px 8px;
-    }
-
-    .header-top.is-page-active .header-page-region #time .time-component-card::before,
-    .header-top.is-page-active .header-page-region #time .time-component-card::after {
-      top: 8px;
-      width: 48px;
-      height: 14px;
-    }
-
-    .header-top.is-page-active .header-page-region #time .time-meta {
-      padding: 8px 10px;
-      border-radius: 16px;
-      gap: 6px;
-      display: flex;
-      flex-wrap: wrap;
-      justify-content: space-between;
-    }
-
-    .header-top.is-page-active .header-page-region #time .time-chip {
-      padding: 5px 9px;
-      font-size: 0.72rem;
-    }
-
-    .header-top.is-page-active .header-page-region #time .time-row {
-      gap: clamp(8px, 2vw, 12px);
-    }
-
-    .header-top.is-page-active .header-page-region #time .time-digit {
-      width: clamp(52px, 16vw, 78px);
-      height: clamp(70px, 20vw, 98px);
-      border-radius: 14px;
-    }
-
-    .header-top.is-page-active .header-page-region #time .time-digit .base {
-      font-size: clamp(46px, 14vw, 74px);
-    }
-
     .header-top.is-page-active .header-page-region #waline .hot-page-shell {
       height: 100%;
       max-height: 100%;
@@ -5023,16 +5102,14 @@
       width: 100%;
     }
 
-    .header-tabbar {
-      padding-top: 2px;
-      gap: 6px;
+    /* 手机端：分页按钮铺满整行、全部可见，不再横向滚动；留出底部空间让贴纸阴影完整显示。
+       更窄的屏幕见下方 520px 的上下排布。 */
+    .hero-board-main .header-tabbar {
       width: 100%;
-      justify-content: flex-start;
-      flex-wrap: nowrap;
-      overflow-x: auto;
-      overflow-y: hidden;
-      white-space: nowrap;
-      margin: 0;
+      justify-content: center;
+      flex-wrap: wrap;
+      overflow: visible;
+      padding-bottom: 6px;
     }
 
     .top-default-media {
@@ -5046,9 +5123,11 @@
     }
 
     .nav-button {
-      min-height: 29px;
-      padding: 3px 8px;
-      font-size: 0.72rem;
+      flex: 1 1 auto;
+      justify-content: center;
+      min-height: 36px;
+      padding: 5px 8px;
+      font-size: 0.76rem;
     }
 
     .hero-sticker-stack {
@@ -5124,7 +5203,7 @@
       width: 100%;
     }
 
-    #search-input {
+    #ndh-header-search-input {
       width: 100%;
     }
 
@@ -5138,10 +5217,257 @@
       min-height: var(--top-media-height);
     }
   }
+
+  /* 主视觉不够宽时，标题后面的背景字大部分被标题挡住、只露出半个字，直接隐藏 */
+  @media (min-width: 600px) and (max-width: 999px) and (min-height: 480px), (min-width: 1360px) and (max-width: 1839px) {
+    .hero-backdrop-word {
+      display: none;
+    }
+  }
+
+  /* 贴纸栏较窄时收紧内边距和字距，EXPLORE 这样的长标签不压到边框上 */
+  @media (min-width: 600px) {
+    .hero-sticker-stack {
+      container: ndh-stickers / inline-size;
+    }
+
+    @container ndh-stickers (max-width: 200px) {
+      .hero-sticker {
+        padding-left: 4px;
+        padding-right: 4px;
+        letter-spacing: 0.04em;
+        font-size: 0.68rem;
+      }
+    }
+  }
+
+  @media (min-width: 600px) and (min-height: 480px) {
+    .header-page-region {
+      container: ndh-page / inline-size;
+    }
+
+    /* 面板较窄：标题与更新时间分两行，日期标签可换行 */
+    @container ndh-page (max-width: 340px) {
+      .component-sticker-head {
+        grid-template-columns: auto 1fr;
+      }
+
+      .component-sticker-sub {
+        grid-column: 1 / -1;
+        justify-self: start;
+        white-space: normal;
+      }
+
+    }
+
+    /* 热榜标签一行放不下时换行平铺，而不是横向被切掉 */
+    @container ndh-page (max-width: 375px) {
+      .hot-page-tabs {
+        flex-wrap: wrap;
+        overflow: visible;
+        row-gap: 6px;
+      }
+    }
+  }
+
+  /* 两栏布局的 600–844px 段：分页按钮位于左栏内，一行放不下，同样使用下面的六格上下排布 */
+  @media (max-width: 520px), (min-width: 600px) and (max-width: 844px) and (min-height: 480px) {
+    /* 窄屏手机：图标在上、文字在下，按按钮数量等宽排满一行，全部可见且好点按 */
+    .hero-board-main .header-tabbar {
+      display: grid;
+      grid-template-columns: repeat(var(--tab-count, 6), minmax(0, 1fr));
+      gap: 8px 4px;
+    }
+
+    .nav-button {
+      flex-direction: column;
+      gap: 3px;
+      min-height: 46px;
+      padding: 5px 1px 4px;
+      /* 圆角收小，底部的文字才有完整宽度（胶囊形会把两端的字挤到边框上） */
+      border-radius: 12px 12px 12px 6px;
+      font-size: 0.72rem;
+      line-height: 1.15;
+    }
+
+    .nav-button i,
+    .nav-button svg {
+      width: 18px;
+      height: 18px;
+      font-size: 18px;
+    }
+
+    .nav-button-label {
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+  }
+
+  @media (min-width: 600px) and (max-width: 1359px) and (min-height: 480px) {
+    #component-bg {
+      --top-media-height: 180px;
+    }
+
+    .header-top,
+    .header-top.is-page-active {
+      display: grid;
+      grid-template-columns: minmax(0, 1.65fr) minmax(220px, 1fr);
+      gap: 14px;
+      padding: 12px 14px;
+      border-radius: 28px;
+      align-items: start;
+      height: auto;
+      min-height: 0;
+      max-height: none;
+      overflow: visible;
+    }
+
+    .header-top-main,
+    .header-top.is-default-page .header-top-side,
+    .header-top.is-default-page .header-side-default {
+      height: auto;
+      min-height: 0;
+      flex: 0 0 auto;
+    }
+
+    .header-top-side {
+      border-left: 1px dashed var(--header-top-divider);
+      padding-left: 14px;
+      align-self: start;
+    }
+
+    .hero-board {
+      grid-template-areas: "main" "aside" "media";
+      gap: 10px;
+      padding: 6px 0;
+    }
+
+    .hero-board-main {
+      padding: 6px 0 0;
+    }
+
+    .hero-aside-collage,
+    .hero-subnote,
+    .hero-highlight-list,
+    .hero-pill,
+    .top-default-media-ad {
+      display: none;
+    }
+
+    .top-default-media {
+      grid-template-columns: minmax(0, 1fr);
+    }
+
+    .header-top.is-default-page .header-recent {
+      flex: 0 0 auto;
+      height: auto;
+      min-height: 0;
+      max-height: 280px;
+      box-shadow: none;
+    }
+
+    .header-top.is-default-page .header-recent #site-list {
+      flex: 0 0 auto;
+      height: 190px;
+      min-height: 0;
+      max-height: 190px;
+      overscroll-behavior: contain;
+    }
+
+    .header-recent #site-list li {
+      padding: 7px 9px;
+      font-size: 0.85rem;
+      line-height: 1.4;
+      transform: none;
+      overflow-wrap: anywhere;
+    }
+
+    .header-recent #site-list .title,
+    .header-recent #site-list .url {
+      display: block;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .header-recent #site-list .description {
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+    }
+
+    .header-recent #site-list .recent-site-separator {
+      display: none;
+    }
+
+    .bilibiliindex {
+      display: none;
+    }
+
+    .header-top.is-default-page .header-bilibili-panel {
+      display: none;
+      margin: 0;
+    }
+
+    .header-top.is-page-active .header-side-default {
+      display: none;
+    }
+
+    .header-top.is-page-active .header-page-region {
+      flex: 0 0 auto;
+      height: clamp(320px, 65vh, 520px);
+      max-height: 520px;
+      padding-top: 0;
+      border-top: 0;
+    }
+
+    .header-top.is-page-active .header-page-region .page,
+    .header-top.is-page-active .header-page-region .page.active,
+    .header-top.is-page-active .header-page-region .page-shell,
+    .header-top.is-page-active .header-page-region .transparent-embed,
+    .header-top.is-page-active .header-page-region .embed-container {
+      height: 100%;
+      max-height: 100%;
+      min-height: 0;
+      overflow: hidden;
+    }
+
+    .header-top.is-page-active .header-page-region .transparent-embed,
+    .header-top.is-page-active .header-page-region .embed-container {
+      aspect-ratio: auto;
+    }
+  }
+
+  @media (min-width: 1000px) and (max-width: 1359px) and (min-height: 480px) {
+    .bilibiliindex {
+      display: flex;
+    }
+
+    .header-top.is-default-page .header-bilibili-panel {
+      display: block;
+      padding-top: 8px;
+      border-top: 1px dashed var(--header-top-divider);
+    }
+  }
+
+  @media (min-width: 600px) and (max-width: 999px) and (min-height: 480px) {
+    .top-default-media,
+    .hero-action-list {
+      display: none;
+    }
+
+    .hero-title {
+      font-size: 1.5rem;
+    }
+  }
 </style>
 {{ $assetVer := $.Site.Params.assetVersion | default $.Site.Params.assetsVersion | default (now.Unix) }}
 {{ $headerSearchIndex := partialCached "component_header/search_index_data.html" . "header-search-index-data" }}
 {{ $headerSearchIndexJson := $headerSearchIndex | jsonify }}
+{{ $headerSearchIndexFile := resources.FromString "generated/header-search-index.json" $headerSearchIndexJson | fingerprint }}
 {{ $headerSearchIndexJs := resources.FromString "generated/header-search-index.js" (printf "window.__HEADER_SEARCH_INDEX__=%s;" $headerSearchIndexJson) | minify | fingerprint }}
 <script>
     window.CONFIG = {
@@ -5153,134 +5479,15 @@
       serverUrl: "{{ $serverUrl }}",
       filePath: "{{ $filePath }}",
       rssApiUrl: "{{ $rssApiUrl }}",
-      searchIndexUrl: '{{ "search-index.json" | relURL }}',
+      searchIndexUrl: '{{ $headerSearchIndexFile.RelPermalink }}',
       searchIndexScriptUrl: '{{ $headerSearchIndexJs.RelPermalink }}',
       hotApiEndpoints: JSON.parse('{{ .Site.Params.hotApi.endpoints | default (slice "https://hot.noisework.cn" "https://hot.noisedh.link") | jsonify | safeJS }}')
     }
 </script>
+<script src='{{ "assets/js/header-clock.js" | relURL }}?v={{ $assetVer }}' defer></script>
 <script>
   (function () {
-    function initFlipClock() {
-      var root = document.querySelector('[data-ndh-flip-clock]');
-      if (!root) return;
-
-      var label = root.querySelector('[data-time-label]');
-      var weekdayEl = root.querySelector('[data-time-weekday]');
-      var dateEl = root.querySelector('[data-time-date]');
-      var tzEl = root.querySelector('[data-time-tz]');
-      var digits = {
-        tenhour: root.querySelector('.time-digit.tenhour'),
-        hour: root.querySelector('.time-digit.hour'),
-        tenmin: root.querySelector('.time-digit.tenmin'),
-        min: root.querySelector('.time-digit.min'),
-        tensec: root.querySelector('.time-digit.tensec'),
-        sec: root.querySelector('.time-digit.sec')
-      };
-
-      function pad2(n) {
-        return String(n).padStart(2, '0');
-      }
-
-      function setDigit(el, n, animate) {
-        if (!el) return;
-        var value = String(n);
-        var current = el.getAttribute('data-num');
-        var base = el.querySelector('.base');
-        if (!animate || !current) {
-          el.setAttribute('data-num', value);
-          if (base) base.textContent = value;
-          el.querySelectorAll('.flap').forEach(function (flap) {
-            flap.style.display = 'none';
-            flap.classList.remove('ndh-flip-front', 'ndh-flip-back', 'ndh-flip-under');
-          });
-          return;
-        }
-        if (current === value) return;
-
-        var front = el.querySelector('.flap.front');
-        var back = el.querySelector('.flap.back');
-        var under = el.querySelector('.flap.under');
-        if (!front || !back || !under) return;
-
-        front.setAttribute('data-content', current);
-        back.setAttribute('data-content', value);
-        under.setAttribute('data-content', value);
-
-        el.querySelectorAll('.flap').forEach(function (flap) {
-          flap.style.display = 'block';
-          flap.classList.remove('ndh-flip-front', 'ndh-flip-back', 'ndh-flip-under');
-        });
-
-        void front.offsetWidth;
-        front.classList.add('ndh-flip-front');
-        back.classList.add('ndh-flip-back');
-        under.classList.add('ndh-flip-under');
-
-        el.setAttribute('data-num', value);
-        window.setTimeout(function () {
-          if (base) base.textContent = value;
-          el.querySelectorAll('.flap').forEach(function (flap) {
-            flap.style.display = 'none';
-            flap.classList.remove('ndh-flip-front', 'ndh-flip-back', 'ndh-flip-under');
-          });
-        }, 360);
-      }
-
-      function tick(animate) {
-        var t = new Date();
-        var h = pad2(t.getHours());
-        var m = pad2(t.getMinutes());
-        var s = pad2(t.getSeconds());
-
-        setDigit(digits.tenhour, h[0], animate);
-        setDigit(digits.hour, h[1], animate);
-        setDigit(digits.tenmin, m[0], animate);
-        setDigit(digits.min, m[1], animate);
-        setDigit(digits.tensec, s[0], animate);
-        setDigit(digits.sec, s[1], animate);
-
-        if (label) {
-          try {
-            label.textContent = t.toLocaleString('zh-CN', { hour12: false });
-          } catch (e) {
-            label.textContent = t.toString();
-          }
-        }
-
-        if (weekdayEl) {
-          try {
-            weekdayEl.textContent = t.toLocaleDateString('zh-CN', { weekday: 'long' });
-          } catch (e) {
-            weekdayEl.textContent = '';
-          }
-        }
-
-        if (dateEl) {
-          try {
-            dateEl.textContent = t.toLocaleDateString('zh-CN', { year: 'numeric', month: '2-digit', day: '2-digit' });
-          } catch (e) {
-            dateEl.textContent = '';
-          }
-        }
-
-        if (tzEl) {
-          try {
-            var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-            tzEl.textContent = tz ? tz : '';
-          } catch (e) {
-            tzEl.textContent = '';
-          }
-        }
-      }
-
-      tick(false);
-      window.setInterval(function () {
-        tick(true);
-      }, 1000);
-    }
-
     document.addEventListener('DOMContentLoaded', function () {
-      initFlipClock();
       (function initPlayerStagePlaceholder() {
         var stages = document.querySelectorAll('.player-stage');
         if (!stages.length) return;
@@ -5418,4 +5625,11 @@
   })();
 </script>
 <script defer type='text/javascript' src='{{ $headerSearchIndexJs.RelPermalink }}' id='header-search-index-js'></script>
-<script defer type='text/javascript' src='{{ "assets/js/component_header.js" | relURL }}?v={{ $assetVer }}' id='component_header-js'></script>
+<script type='text/javascript' src='{{ "assets/js/component_header.js" | relURL }}?v={{ $assetVer }}' id='component_header-js'></script>
+<script>
+  (function () {
+    if (typeof window.syncHeaderColumnHeights === 'function') {
+      window.syncHeaderColumnHeights();
+    }
+  })();
+</script>
