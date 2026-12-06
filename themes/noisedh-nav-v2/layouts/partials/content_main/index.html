@@ -690,6 +690,8 @@ body.io-black-mode .large-text {
     {{ range $i, $cat := .Site.Data.webstack }}
         {{ $isHot := and $hotEnabled (eq $cat.taxonomy $hotTaxonomy) }}
         {{ $links := $cat.links }}
+        {{ $listLimit := cond $isHot $hotCollapseLimit $collapseLimit }}
+        {{ $renderedOrder := cond $isHot "default" $sortDefault }}
         <div class="category-block mb-4{{ if $isHot }} hot-sites-block{{ end }}"{{ if $isHot }} data-hot-sites="true" data-hot-limit="{{ $hotLimit }}" data-hot-storage-key="{{ $hotStorageKey }}" data-hot-api="{{ $hotApi }}" data-hot-defaults='{{ $hotDefaults | jsonify }}'{{ end }} data-sort-key="{{ $cat.taxonomy }}" data-sort-storage-key="{{ $sortStorageKey }}" id="{{ if (and (isset $cat "list") (gt (len (default (slice) $cat.list)) 0)) }}{{ range first 1 $cat.list }}{{ md5 .term }}{{ end }}{{ else }}{{ md5 $cat.taxonomy }}{{ end }}">
             <div class="category-title">
                 {{ if $cat.icon }}<i class="{{ $cat.icon }} icon-fw icon-lg"></i>{{ end }}
@@ -704,8 +706,10 @@ body.io-black-mode .large-text {
                     {{ end }}
                 </div>
                 {{ range $j, $sub := $cat.list }}
-                    <div class="row card-list" data-subcat="subcat{{ $i }}_{{ $j }}" id="{{ md5 (print $cat.taxonomy $sub.term) }}" data-initial-hidden="{{ if ne $j 0 }}1{{ else }}0{{ end }}" data-collapse-limit="{{ if $isHot }}{{ $hotCollapseLimit }}{{ else }}{{ $collapseLimit }}{{ end }}">
-                        {{ range $k, $link := $sub.links }}
+                    <div class="row card-list card-list-collapsible" data-rendered-order="{{ $renderedOrder }}" data-subcat="subcat{{ $i }}_{{ $j }}" id="{{ md5 (print $cat.taxonomy $sub.term) }}" data-initial-hidden="{{ if ne $j 0 }}1{{ else }}0{{ end }}"{{ if ne $j 0 }} style="display:none"{{ end }} data-collapse-limit="{{ $listLimit }}">
+                        {{ $orderedLinks := $sub.links }}
+                        {{ if eq $renderedOrder "latest" }}{{ $orderedLinks = collections.Reverse $orderedLinks }}{{ end }}
+                        {{ range $k, $link := $orderedLinks }}
                         {{ $customLogo := "" }}
                         {{ if $link.logo }}
                             {{ if or (hasPrefix $link.logo "http") (hasPrefix $link.logo "data:") }}
@@ -717,7 +721,7 @@ body.io-black-mode .large-text {
                             {{ end }}
                         {{ end }}
                         {{ $domain := replaceRE "^https?://([^/]+).*" "$1" $link.url }}
-                        <div class="url-card col-6 col-sm-6 col-md-4 col-xl-5a col-xxl-6a">
+                        <div class="url-card col-6 col-sm-6 col-md-4 col-xl-5a col-xxl-6a{{ if ge $k (int $listLimit) }} is-collapsed-item{{ end }}" data-original-index="{{ if eq $renderedOrder "latest" }}{{ sub (sub (len $orderedLinks) 1) $k }}{{ else }}{{ $k }}{{ end }}">
                             <div class="url-body default">
                                 <a href="{{ if $link.qrcode }}javascript:{{ else }}redirect.html?url={{ $link.url | safeURL }}{{ end }}"
                                    target="{{ if $link.qrcode }}_self{{ else }}_blank{{ end }}"
@@ -760,8 +764,10 @@ body.io-black-mode .large-text {
                 {{ end }}
             {{ else if and (isset $cat "list") (eq (len (default (slice) $cat.list)) 1) }}
                 {{ range $j, $sub := $cat.list }}
-                    <div class="row card-list" data-collapse-limit="{{ if $isHot }}{{ $hotCollapseLimit }}{{ else }}{{ $collapseLimit }}{{ end }}">
-                        {{ range $sub.links }}
+                    <div class="row card-list card-list-collapsible" data-rendered-order="{{ $renderedOrder }}" data-collapse-limit="{{ $listLimit }}">
+                        {{ $orderedLinks := $sub.links }}
+                        {{ if eq $renderedOrder "latest" }}{{ $orderedLinks = collections.Reverse $orderedLinks }}{{ end }}
+                        {{ range $k, $link := $orderedLinks }}
                         {{ $customLogo := "" }}
                         {{ if .logo }}
                             {{ if or (hasPrefix .logo "http") (hasPrefix .logo "data:") }}
@@ -773,7 +779,7 @@ body.io-black-mode .large-text {
                             {{ end }}
                         {{ end }}
                         {{ $domain := replaceRE "^https?://([^/]+).*" "$1" .url }}
-                        <div class="url-card col-6 col-sm-6 col-md-4 col-xl-5a col-xxl-6a">
+                        <div class="url-card col-6 col-sm-6 col-md-4 col-xl-5a col-xxl-6a{{ if ge $k (int $listLimit) }} is-collapsed-item{{ end }}" data-original-index="{{ if eq $renderedOrder "latest" }}{{ sub (sub (len $orderedLinks) 1) $k }}{{ else }}{{ $k }}{{ end }}">
                             <div class="url-body default">
                                 <a href="{{ if .qrcode }}javascript:{{ else }}redirect.html?url={{ .url | safeURL }}{{ end }}"
                                    target="{{ if .qrcode }}_self{{ else }}_blank{{ end }}"
@@ -815,8 +821,10 @@ body.io-black-mode .large-text {
                     </div>
                 {{ end }}
             {{ else }}
-                <div class="row card-list" data-collapse-limit="{{ if $isHot }}{{ $hotCollapseLimit }}{{ else }}{{ $collapseLimit }}{{ end }}">
-                    {{ range $links }}
+                <div class="row card-list card-list-collapsible" data-rendered-order="{{ $renderedOrder }}" data-collapse-limit="{{ $listLimit }}">
+                    {{ $orderedLinks := $links }}
+                    {{ if and $orderedLinks (eq $renderedOrder "latest") }}{{ $orderedLinks = collections.Reverse $orderedLinks }}{{ end }}
+                    {{ range $k, $link := $orderedLinks }}
                     {{ $customLogo := "" }}
                     {{ if .logo }}
                         {{ if or (hasPrefix .logo "http") (hasPrefix .logo "data:") }}
@@ -828,7 +836,7 @@ body.io-black-mode .large-text {
                         {{ end }}
                     {{ end }}
                     {{ $domain := replaceRE "^https?://([^/]+).*" "$1" .url }}
-                    <div class="url-card col-6 col-sm-6 col-md-4 col-xl-5a col-xxl-6a">
+                    <div class="url-card col-6 col-sm-6 col-md-4 col-xl-5a col-xxl-6a{{ if ge $k (int $listLimit) }} is-collapsed-item{{ end }}" data-original-index="{{ if eq $renderedOrder "latest" }}{{ sub (sub (len $orderedLinks) 1) $k }}{{ else }}{{ $k }}{{ end }}">
                         <div class="url-body default">
                             <a href="{{ if .qrcode }}javascript:{{ else }}redirect.html?url={{ .url | safeURL }}{{ end }}"
                                target="{{ if .qrcode }}_self{{ else }}_blank{{ end }}"

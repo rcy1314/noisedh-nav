@@ -54,6 +54,8 @@
     }
 
     function sortGrid(grid, latest) {
+        var order = latest ? 'latest' : 'default';
+        if (grid.getAttribute('data-rendered-order') === order) return;
         var cards = getCards(grid);
         if (!cards.length) return;
 
@@ -75,6 +77,7 @@
             fragment.appendChild(card);
         });
         grid.appendChild(fragment);
+        grid.setAttribute('data-rendered-order', order);
         syncCollapse(grid);
     }
 
@@ -114,7 +117,7 @@
             var latest = stored === 'latest';
             button.hidden = false;
             updateButton(button, latest);
-            if (latest) applyBlock(block, true);
+            applyBlock(block, latest);
 
             button.addEventListener('click', function () {
                 var next = button.getAttribute('aria-pressed') === 'true' ? 'default' : 'latest';
