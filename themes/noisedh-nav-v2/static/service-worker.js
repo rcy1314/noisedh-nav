@@ -1,4 +1,4 @@
-var cacheName = 'Noise导航-3.0-20261207-perf2';
+var cacheName = 'Noise导航-3.0-20261207-media-range';
 var IMAGE_CACHE_MAX_ENTRIES = 2000;
 
 function withScope(path) {
@@ -78,6 +78,10 @@ self.addEventListener('fetch', function(event) {
 
   if (request.method !== 'GET') {
     event.respondWith(fetch(request));
+    return;
+  }
+
+  if (request.destination === 'audio' || request.destination === 'video' || request.headers.has('range')) {
     return;
   }
 

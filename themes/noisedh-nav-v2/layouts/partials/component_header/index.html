@@ -173,7 +173,7 @@
                                             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 17V6l11-2v11M9 9l11-2"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg>
                                         </div>
                                         <div class="music-shell-loading-info">
-                                            <span class="music-shell-skeleton music-shell-skeleton-title"></span>
+                                            <span class="music-shell-loading-message">正在加载音乐…</span>
                                             <span class="music-shell-skeleton music-shell-skeleton-artist"></span>
                                             <span class="music-shell-skeleton music-shell-skeleton-progress"></span>
                                             <div class="music-shell-loading-controls"><i></i><i></i><i></i></div>
@@ -190,7 +190,7 @@
                                     server="{{ $.Site.Params.musicServer }}"
                                     type="playlist"
                                     fixed="false"
-                                    preload="none"
+                                    preload="metadata"
                                     api="{{ $.Site.Params.musicApi | default "https://api.injahow.cn/meting/?server=:server&type=:type&id=:id&auth=:auth&r=:r" }}"
                                     id="{{ $.Site.Params.musicId }}"></meting-js>
                             </div>
@@ -5370,12 +5370,25 @@
         }
       }
 
+      function setPlayerLoadingState(stage, failed) {
+        stage.classList.remove('ndh-player-ready', 'ndh-player-playing');
+        stage.classList.toggle('ndh-player-error', !!failed);
+        stage.setAttribute('aria-busy', failed ? 'false' : 'true');
+        var status = stage.querySelector('.music-shell-status');
+        var message = stage.querySelector('.music-shell-loading-message');
+        var statusText = failed ? '加载失败' : '加载中…';
+        var messageText = failed ? '加载失败，请刷新重试' : '正在加载音乐…';
+        if (status && status.textContent !== statusText) status.textContent = statusText;
+        if (message && message.textContent !== messageText) message.textContent = messageText;
+      }
+
       (function initPlayerStagePlaceholder() {
         var stages = document.querySelectorAll('.player-stage');
         if (!stages.length) return;
         var savedPalette = '';
         try { savedPalette = window.localStorage.getItem(musicPaletteStorageKey) || ''; } catch (error) {}
         stages.forEach(function (stage) {
+          var boundPlayer = null;
           setMusicPalette(stage, savedPalette, false);
           var paletteButton = stage.querySelector('.music-theme-toggle');
           if (paletteButton) {
@@ -5389,12 +5402,19 @@
           function setReady() {
             var meting = stage.querySelector('meting-js');
             var player = meting && meting.aplayer;
-            if (!player) return false;
+            if (!player || !player.container || !meting.contains(player.container) ||
+                !player.container.querySelector('.aplayer-body .aplayer-title') ||
+                !player.list || !player.list.audios.length) {
+              setPlayerLoadingState(stage, stage.classList.contains('ndh-player-error'));
+              return false;
+            }
+            if (boundPlayer === player && stage.classList.contains('ndh-player-ready')) return true;
             stage.classList.add('ndh-player-ready');
             stage.classList.remove('ndh-player-error');
             stage.setAttribute('aria-busy', 'false');
             var status = stage.querySelector('.music-shell-status');
             function syncPlayer() {
+              if (!stage.classList.contains('ndh-player-ready') || !meting.contains(player.container)) return;
               var cover = stage.querySelector('.aplayer-pic');
               if (cover) stage.style.setProperty('--music-cover', cover.style.backgroundImage);
               stage.classList.toggle('ndh-player-playing', !player.audio.paused);
@@ -5402,6 +5422,11 @@
               var playButton = stage.querySelector('.aplayer-pic');
               if (playButton) playButton.setAttribute('aria-label', player.audio.paused ? '播放' : '暂停');
             }
+            if (boundPlayer === player) {
+              syncPlayer();
+              return true;
+            }
+            boundPlayer = player;
             [
               ['.aplayer-pic', '播放'],
               ['.aplayer-icon-back', '上一首'],
@@ -5430,24 +5455,20 @@
               Promise.resolve().then(syncPlayer);
             });
             player.on('error', function () {
+              if (!stage.classList.contains('ndh-player-ready') || !stage.contains(player.container)) return;
               if (status) status.textContent = '暂时无法播放';
             });
             syncPlayer();
             return true;
           }
 
-          if (stage.classList.contains('ndh-player-ready')) return;
-          if (setReady()) return;
-
-          var observer = new MutationObserver(function () {
-            if (setReady()) observer.disconnect();
-          });
-
+          var observer = new MutationObserver(setReady);
           observer.observe(stage, { childList: true, subtree: true });
+          setReady();
 
           window.setTimeout(function () {
-            if (!stage.classList.contains('ndh-player-ready') && setReady()) observer.disconnect();
-          }, 6000);
+            if (!setReady()) setPlayerLoadingState(stage, true);
+          }, 20000);
         });
       })();
 
@@ -5491,12 +5512,6 @@
           return next;
         }
 
-        function setStatus(stage, text) {
-          var el = stage.querySelector('.music-shell-status');
-          if (!el) return;
-          el.textContent = text;
-        }
-
         function detectFirstAvailableApi(attrMap, startIndex) {
           var index = typeof startIndex === 'number' ? startIndex : 0;
           function tryNext() {
@@ -5523,7 +5538,7 @@
           var meting = stage.querySelector('meting-js');
           if (!meting || stage.classList.contains('ndh-player-ready')) return;
 
-          setStatus(stage, '加载中…');
+          setPlayerLoadingState(stage, false);
 
           window.setTimeout(function () {
             if (stage.querySelector('.aplayer')) return;
@@ -5542,15 +5557,15 @@
 
             detectFirstAvailableApi(attrMap, startIndex)
               .then(function (apiPattern) {
+                if (stage.querySelector('.aplayer-body')) return;
                 if (currentApi !== apiPattern) {
+                  setPlayerLoadingState(stage, false);
                   meting = cloneMetingWithApi(meting, apiPattern);
                 }
               })
               .catch(function () {
                 if (stage.classList.contains('ndh-player-ready')) return;
-                stage.classList.add('ndh-player-error');
-                stage.setAttribute('aria-busy', 'false');
-                setStatus(stage, '加载失败，请刷新重试');
+                setPlayerLoadingState(stage, true);
               });
           }, 1800);
         });

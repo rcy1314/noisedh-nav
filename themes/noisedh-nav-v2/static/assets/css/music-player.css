@@ -568,7 +568,12 @@ body.io-black-mode .music-theme-toggle {
     animation: music-shell-breathe 1.8s ease-in-out infinite alternate;
 }
 
-.music-shell-skeleton-title { width: 58%; height: 10px; }
+.music-shell-loading-message {
+    color: var(--music-text);
+    font-size: 12px;
+    font-weight: 600;
+    line-height: 16px;
+}
 .music-shell-skeleton-artist { width: 30%; }
 .music-shell-skeleton-progress { height: 3px; margin-top: 2px; }
 
