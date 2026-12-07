@@ -157,20 +157,32 @@
                     </div>
                     <div class="top-default-media">
                         <div class="top-default-media-player">
-                            <div class="player-stage">
-                                <div class="player-stage-placeholder" aria-hidden="true">
-                                    <div class="player-stage-placeholder-top">
-                                        <span class="player-stage-placeholder-badge">NOISE PLAYER</span>
-                                        <span class="player-stage-placeholder-status">加载中…</span>
+                            <div class="player-stage ndh-music-player" data-music-theme="cream" role="group" aria-label="音乐播放器" aria-busy="true">
+                                <div class="music-shell-header">
+                                    <span class="music-shell-brand">NOISE <span>/ MUSIC</span></span>
+                                    <div class="music-shell-actions">
+                                        <button class="music-theme-toggle" type="button" aria-label="切换配色，当前米白" title="播放器配色：米白，点击切换为粉色">
+                                            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3.25a8.75 8.75 0 1 0 0 17.5h1.15a2.25 2.25 0 0 0 1.5-3.93 1.15 1.15 0 0 1 .76-2.01h1.24A4.1 4.1 0 0 0 20.75 10.7c0-4.11-3.92-7.45-8.75-7.45Zm-4.2 9.1a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Zm2.5-4a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Zm4.5 0a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Zm2.5 4a1.2 1.2 0 1 1 0-2.4 1.2 1.2 0 0 1 0 2.4Z"/></svg>
+                                        </button>
+                                        <span class="music-shell-status" role="status">加载中…</span>
                                     </div>
-                                    <div class="player-stage-placeholder-lines">
-                                        <span class="player-stage-placeholder-line line-1"></span>
-                                        <span class="player-stage-placeholder-line line-2"></span>
+                                </div>
+                                <div class="music-shell-loading" aria-hidden="true">
+                                    <div class="music-shell-loading-body">
+                                        <div class="music-shell-loading-cover">
+                                            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5"><path d="M9 17V6l11-2v11M9 9l11-2"/><ellipse cx="6" cy="17" rx="3" ry="2.5"/><ellipse cx="17" cy="15" rx="3" ry="2.5"/></svg>
+                                        </div>
+                                        <div class="music-shell-loading-info">
+                                            <span class="music-shell-skeleton music-shell-skeleton-title"></span>
+                                            <span class="music-shell-skeleton music-shell-skeleton-artist"></span>
+                                            <span class="music-shell-skeleton music-shell-skeleton-progress"></span>
+                                            <div class="music-shell-loading-controls"><i></i><i></i><i></i></div>
+                                        </div>
                                     </div>
-                                    <div class="player-stage-placeholder-controls">
-                                        <span class="player-stage-placeholder-dot"></span>
-                                        <span class="player-stage-placeholder-dot"></span>
-                                        <span class="player-stage-placeholder-dot"></span>
+                                    <div class="music-shell-loading-list">
+                                        <span class="music-shell-skeleton"></span>
+                                        <span class="music-shell-skeleton"></span>
+                                        <span class="music-shell-skeleton"></span>
                                     </div>
                                 </div>
                                 <meting-js list-folded="false"
@@ -2806,127 +2818,6 @@
     z-index: 2;
   }
 
-  .player-stage-placeholder {
-    position: absolute;
-    inset: 6px;
-    border-radius: 12px;
-    border: 2px solid rgba(18, 21, 33, 0.18);
-    background:
-      radial-gradient(circle at 12% 22%, rgba(255, 255, 255, 0.75), transparent 58%),
-      linear-gradient(180deg, rgba(255, 221, 233, 0.96), rgba(255, 236, 198, 0.94));
-    box-shadow: 0 12px 28px rgba(7, 10, 22, 0.10), inset 0 0 0 1px rgba(255, 255, 255, 0.52);
-    display: flex;
-    flex-direction: column;
-    justify-content: center;
-    gap: 10px;
-    padding: 14px 14px 12px;
-    pointer-events: none;
-    z-index: 0;
-    opacity: 1;
-    visibility: visible;
-    transition: opacity 0.24s ease, visibility 0.24s ease;
-  }
-
-  .player-stage.ndh-player-ready .player-stage-placeholder {
-    opacity: 0;
-    visibility: hidden;
-  }
-
-  .player-stage-placeholder-top {
-    display: flex;
-    align-items: center;
-    justify-content: space-between;
-    gap: 10px;
-    min-width: 0;
-  }
-
-  .player-stage-placeholder-badge {
-    display: inline-flex;
-    align-items: center;
-    gap: 6px;
-    padding: 6px 10px;
-    border-radius: 999px 999px 999px 12px;
-    border: 2px solid rgba(18, 21, 33, 0.92);
-    background: rgba(255, 255, 255, 0.72);
-    color: #17213f;
-    font-weight: 900;
-    font-size: 0.76rem;
-    letter-spacing: 0.08em;
-    text-transform: uppercase;
-    white-space: nowrap;
-  }
-
-  .player-stage-placeholder-status {
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    flex-shrink: 0;
-    padding: 10px 16px;
-    border-radius: 12px 999px 999px 999px;
-    border: 2px solid rgba(18, 21, 33, 0.18);
-    background: rgba(255, 255, 255, 0.62);
-    box-shadow: 0 12px 0 rgba(16, 20, 36, 0.12);
-    color: rgba(23, 33, 63, 0.86);
-    font-weight: 900;
-    font-size: 0.92rem;
-    letter-spacing: 0.04em;
-    white-space: nowrap;
-    transform: rotate(2deg);
-  }
-
-  .player-stage-placeholder-lines {
-    display: flex;
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .player-stage-placeholder-line {
-    display: block;
-    height: 10px;
-    border-radius: 999px;
-    border: 1px solid rgba(18, 21, 33, 0.16);
-    background:
-      linear-gradient(90deg,
-        rgba(255, 255, 255, 0.22) 0%,
-        rgba(255, 255, 255, 0.62) 38%,
-        rgba(255, 255, 255, 0.22) 72%);
-    background-size: 220% 100%;
-    animation: ndh-player-skeleton 1.25s ease-in-out infinite;
-  }
-
-  .player-stage-placeholder-line.line-1 {
-    width: 72%;
-  }
-
-  .player-stage-placeholder-line.line-2 {
-    width: 52%;
-    opacity: 0.9;
-  }
-
-  .player-stage-placeholder-controls {
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    margin-top: 2px;
-  }
-
-  .player-stage-placeholder-dot {
-    width: 10px;
-    height: 10px;
-    border-radius: 999px;
-    border: 2px solid rgba(18, 21, 33, 0.24);
-    background: rgba(255, 255, 255, 0.64);
-  }
-
-  @keyframes ndh-player-skeleton {
-    0% {
-      background-position: 0% 0%;
-    }
-    100% {
-      background-position: 200% 0%;
-    }
-  }
-
   .player-stage .aplayer {
     height: 100% !important;
     max-height: 100% !important;
@@ -4238,41 +4129,6 @@
     border-color: transparent transparent rgba(255, 255, 255, 0.16) transparent;
   }
 
-  body.io-black-mode .player-stage-placeholder {
-    border-color: rgba(255, 255, 255, 0.10);
-    background:
-      radial-gradient(circle at 14% 22%, rgba(255, 255, 255, 0.10), transparent 58%),
-      linear-gradient(180deg, rgba(28, 35, 62, 0.96), rgba(15, 20, 35, 0.94));
-    box-shadow: 0 18px 36px rgba(2, 4, 12, 0.26), inset 0 0 0 1px rgba(255, 255, 255, 0.08);
-  }
-
-  body.io-black-mode .player-stage-placeholder-badge {
-    border-color: rgba(255, 255, 255, 0.14);
-    background: rgba(255, 255, 255, 0.08);
-    color: rgba(238, 243, 255, 0.92);
-  }
-
-  body.io-black-mode .player-stage-placeholder-status {
-    border-color: rgba(255, 255, 255, 0.12);
-    background: rgba(255, 255, 255, 0.08);
-    box-shadow: 0 12px 0 rgba(2, 4, 12, 0.32);
-    color: rgba(238, 243, 255, 0.88);
-  }
-
-  body.io-black-mode .player-stage-placeholder-line {
-    border-color: rgba(255, 255, 255, 0.10);
-    background:
-      linear-gradient(90deg,
-        rgba(255, 255, 255, 0.06) 0%,
-        rgba(255, 255, 255, 0.16) 40%,
-        rgba(255, 255, 255, 0.06) 74%);
-  }
-
-  body.io-black-mode .player-stage-placeholder-dot {
-    border-color: rgba(255, 255, 255, 0.16);
-    background: rgba(255, 255, 255, 0.10);
-  }
-
   body.io-black-mode .ad-section {
     border-color: rgba(255, 255, 255, 0.1);
     background: linear-gradient(135deg, rgba(10, 13, 25, 0.96), rgba(24, 18, 42, 0.96));
@@ -5468,6 +5324,8 @@
     }
   }
 </style>
+{{ $musicPlayerStyle := resources.FromString "ndh-music-player.css" (readFile "themes/noisedh-nav/static/assets/css/music-player.css") | minify }}
+<style id="ndh-music-player-style">{{ $musicPlayerStyle.Content | safeCSS }}</style>
 {{ $assetVer := $.Site.Params.assetVersion | default $.Site.Params.assetsVersion | default (now.Unix) }}
 {{ $headerSearchIndex := partialCached "component_header/search_index_data.html" . "header-search-index-data" }}
 {{ $headerSearchIndexJson := $headerSearchIndex | jsonify }}
@@ -5492,34 +5350,103 @@
 <script>
   (function () {
     document.addEventListener('DOMContentLoaded', function () {
+      var musicPalettes = [
+        { id: 'cream', label: '米白' },
+        { id: 'rose', label: '粉色' },
+        { id: 'graphite', label: '中性石墨灰' }
+      ];
+      var musicPaletteStorageKey = 'ndh_music_player_theme';
+      function setMusicPalette(stage, paletteId, persist) {
+        var palette = musicPalettes.find(function (item) { return item.id === paletteId; }) || musicPalettes[0];
+        stage.setAttribute('data-music-theme', palette.id);
+        var button = stage.querySelector('.music-theme-toggle');
+        if (button) {
+          var nextPalette = musicPalettes[(musicPalettes.indexOf(palette) + 1) % musicPalettes.length];
+          button.setAttribute('aria-label', '切换配色，当前' + palette.label);
+          button.setAttribute('title', '播放器配色：' + palette.label + '，点击切换为' + nextPalette.label);
+        }
+        if (persist) {
+          try { window.localStorage.setItem(musicPaletteStorageKey, palette.id); } catch (error) {}
+        }
+      }
+
       (function initPlayerStagePlaceholder() {
         var stages = document.querySelectorAll('.player-stage');
         if (!stages.length) return;
+        var savedPalette = '';
+        try { savedPalette = window.localStorage.getItem(musicPaletteStorageKey) || ''; } catch (error) {}
         stages.forEach(function (stage) {
+          setMusicPalette(stage, savedPalette, false);
+          var paletteButton = stage.querySelector('.music-theme-toggle');
+          if (paletteButton) {
+            paletteButton.addEventListener('click', function () {
+              var currentIndex = musicPalettes.findIndex(function (item) { return item.id === stage.getAttribute('data-music-theme'); });
+              var nextPalette = musicPalettes[(currentIndex + 1) % musicPalettes.length];
+              setMusicPalette(stage, nextPalette.id, true);
+            });
+          }
+
           function setReady() {
+            var meting = stage.querySelector('meting-js');
+            var player = meting && meting.aplayer;
+            if (!player) return false;
             stage.classList.add('ndh-player-ready');
+            stage.classList.remove('ndh-player-error');
+            stage.setAttribute('aria-busy', 'false');
+            var status = stage.querySelector('.music-shell-status');
+            function syncPlayer() {
+              var cover = stage.querySelector('.aplayer-pic');
+              if (cover) stage.style.setProperty('--music-cover', cover.style.backgroundImage);
+              stage.classList.toggle('ndh-player-playing', !player.audio.paused);
+              if (status) status.textContent = player.audio.paused ? '随时聆听' : '正在播放';
+              var playButton = stage.querySelector('.aplayer-pic');
+              if (playButton) playButton.setAttribute('aria-label', player.audio.paused ? '播放' : '暂停');
+            }
+            [
+              ['.aplayer-pic', '播放'],
+              ['.aplayer-icon-back', '上一首'],
+              ['.aplayer-icon-forward', '下一首'],
+              ['.aplayer-icon-volume-down', '音量 / 静音'],
+              ['.aplayer-icon-order', '切换播放顺序'],
+              ['.aplayer-icon-loop', '切换循环模式']
+            ].forEach(function (control) {
+              var element = stage.querySelector(control[0]);
+              if (!element) return;
+              element.setAttribute('aria-label', control[1]);
+              element.setAttribute('title', control[1]);
+              if (element.tagName !== 'BUTTON') {
+                element.setAttribute('role', 'button');
+                element.setAttribute('tabindex', '0');
+                element.addEventListener('keydown', function (event) {
+                  if (event.key !== 'Enter' && event.key !== ' ') return;
+                  event.preventDefault();
+                  element.click();
+                });
+              }
+            });
+            player.on('play', syncPlayer);
+            player.on('pause', syncPlayer);
+            player.on('listswitch', function () {
+              Promise.resolve().then(syncPlayer);
+            });
+            player.on('error', function () {
+              if (status) status.textContent = '暂时无法播放';
+            });
+            syncPlayer();
+            return true;
           }
 
           if (stage.classList.contains('ndh-player-ready')) return;
-          if (stage.querySelector('.aplayer')) {
-            setReady();
-            return;
-          }
+          if (setReady()) return;
 
           var observer = new MutationObserver(function () {
-            if (stage.querySelector('.aplayer')) {
-              setReady();
-              observer.disconnect();
-            }
+            if (setReady()) observer.disconnect();
           });
 
           observer.observe(stage, { childList: true, subtree: true });
 
           window.setTimeout(function () {
-            if (stage.querySelector('.aplayer') || document.querySelector('.aplayer')) {
-              setReady();
-              observer.disconnect();
-            }
+            if (!stage.classList.contains('ndh-player-ready') && setReady()) observer.disconnect();
           }, 6000);
         });
       })();
@@ -5565,7 +5492,7 @@
         }
 
         function setStatus(stage, text) {
-          var el = stage.querySelector('.player-stage-placeholder-status');
+          var el = stage.querySelector('.music-shell-status');
           if (!el) return;
           el.textContent = text;
         }
@@ -5594,7 +5521,7 @@
 
         stages.forEach(function (stage) {
           var meting = stage.querySelector('meting-js');
-          if (!meting) return;
+          if (!meting || stage.classList.contains('ndh-player-ready')) return;
 
           setStatus(stage, '加载中…');
 
@@ -5620,7 +5547,10 @@
                 }
               })
               .catch(function () {
-                setStatus(stage, '加载失败');
+                if (stage.classList.contains('ndh-player-ready')) return;
+                stage.classList.add('ndh-player-error');
+                stage.setAttribute('aria-busy', 'false');
+                setStatus(stage, '加载失败，请刷新重试');
               });
           }, 1800);
         });
