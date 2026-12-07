@@ -1587,6 +1587,7 @@ function initArchivePanel() {
 
 document.addEventListener("DOMContentLoaded", function () {
     var currentPage = document.querySelector('.page.active');
+    loadEmbeddedPage(currentPage);
     syncHeaderPageMode(currentPage ? currentPage.id : 'default');
     ensureHotPanelSelection();
     initArchivePanel();
@@ -1610,6 +1611,15 @@ document.addEventListener("DOMContentLoaded", function () {
     observeHeaderColumnChanges();
 });
 
+function loadEmbeddedPage(page) {
+    if (!page) return;
+    page.querySelectorAll('iframe.embedded-page-frame[data-src]').forEach(function (frame) {
+        frame.addEventListener('load', broadcastEmbeddedTheme, { once: true });
+        frame.src = frame.getAttribute('data-src');
+        frame.removeAttribute('data-src');
+    });
+}
+
 function broadcastEmbeddedTheme() {
     try {
         var isNight = document.body && document.body.classList && document.body.classList.contains('io-black-mode');
@@ -1631,6 +1641,7 @@ function showPage(key) {
     var current = document.getElementById(key);
     if (current) {
         current.classList.add('active');
+        loadEmbeddedPage(current);
     }
     // 切换按钮高亮
     document.querySelectorAll('.nav-button').forEach(function(btn) {

@@ -34,24 +34,6 @@ body.io-black-mode {
     --sticker-button-shadow: 0 4px 10px rgba(4, 6, 14, 0.24);
 }
 
-.sticker-hero,
-.category-block,
-.friendlink.card,
-#sidebar .sidebar-nav-inner,
-.sticker-sidebar-brand,
-.sticker-nav-shell,
-.top-action-badge span,
-.sticker-mobile-brand,
-.mobile-menu-trigger,
-.recent-sites,
-.flex-item,
-.embed-container,
-.custom-html-container,
-.hotcard,
-.announcement-board {
-    will-change: transform;
-}
-
 .hero-action-btn:focus-visible,
 .nav-button:focus-visible,
 #search-button:focus-visible,

@@ -320,13 +320,13 @@
                         {{ else if eq .key "rssmerge" }}
                             <div class="page-shell">
                                 <div class="embed-container transparent-embed rssmerge-embed">
-                                <iframe src='{{ printf "%s?rssApiUrl=%s" $rssmergeUrl ($rssApiUrl | urlquery) }}' class="embedded-page-frame" loading="lazy" frameborder="0" allowtransparency="true"></iframe>
+                                <iframe data-src='{{ printf "%s?rssApiUrl=%s" $rssmergeUrl ($rssApiUrl | urlquery) }}' class="embedded-page-frame" loading="lazy" frameborder="0" allowtransparency="true"></iframe>
                                 </div>
                             </div>
                         {{ else if eq .key "talk" }}
                             <div class="page-shell">
                                 <div class="embed-container transparent-embed">
-                                <iframe src="{{ $talkUrl }}" class="embedded-page-frame" loading="lazy" frameborder="0" allowtransparency="true"></iframe>
+                                <iframe data-src="{{ $talkUrl }}" class="embedded-page-frame" loading="lazy" frameborder="0" allowtransparency="true"></iframe>
                                 </div>
                             </div>
                         {{ else if eq .key "time" }}
@@ -503,7 +503,7 @@
                             {{ if .iframeUrl }}
                             <div class="page-shell">
                                 <div class="embed-container transparent-embed">
-                                <iframe src="{{ .iframeUrl }}" class="embedded-page-frame" loading="lazy" frameborder="0" allowtransparency="true"
+                                <iframe data-src="{{ .iframeUrl }}" class="embedded-page-frame" loading="lazy" frameborder="0" allowtransparency="true"
                                     {{ with .iframeWidth }}style="width:{{.}};"{{ end }}
                                     {{ with .iframeHeight }}height="{{.}}"{{ end }}></iframe>
                                 </div>
