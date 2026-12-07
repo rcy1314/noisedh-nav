@@ -734,7 +734,7 @@ body.io-black-mode .large-text {
                                                      src="{{ $defaultLogo }}"
                                                      data-src="{{ $customLogo }}"
                                                      data-default="{{ $defaultLogo }}"
-                                                     data-fallback="https://{{ $domain }}/favicon.ico || https://favicon.yandex.net/favicon/{{ $domain }} || https://www.google.com/s2/favicons?domain={{ $domain }}&size=64"
+                                                     data-fallback="https://{{ $domain }}/favicon.ico || https://favicon.yandex.net/favicon/{{ $domain }} || https://favicon.im/{{ $domain }} || https://www.google.com/s2/favicons?domain={{ $domain }}&size=64"
                                                      alt="{{ .title }}"
                                                      width="40"
                                                      height="40"
@@ -847,7 +847,7 @@ body.io-black-mode .large-text {
                                                  src="{{ $defaultLogo }}"
                                                  data-src="{{ $customLogo }}"
                                                  data-default="{{ $defaultLogo }}"
-                                                 data-fallback="https://{{ $domain }}/favicon.ico || https://favicon.yandex.net/favicon/{{ $domain }} ||  https://favicon.im/{{ $domain }} || https://www.google.com/s2/favicons?domain={{ $domain }}&size=64"
+                                                 data-fallback="https://{{ $domain }}/favicon.ico || https://favicon.yandex.net/favicon/{{ $domain }} || https://favicon.im/{{ $domain }} || https://www.google.com/s2/favicons?domain={{ $domain }}&size=64"
                                                  alt="{{ .title }}"
                                                  width="40"
                                                  height="40"
@@ -1066,17 +1066,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
     const LOGO_SUCCESS_TTL = 7 * 24 * 60 * 60 * 1000;
     const LOGO_FAILED_URL_TTL = 5 * 60 * 1000;
-    const LOGO_DOMAIN_BLOCK_TTL = 15 * 60 * 1000;
-    const LOGO_DOMAIN_FAIL_THRESHOLD = 2;
-    const LOGO_DOMAIN_FAIL_WINDOW = 3 * 60 * 1000;
     const LOGO_SUCCESS_PREFIX = 'logo_success_v3_';
-    const LOGO_FAILED_URL_KEY = 'logo_failed_url_v3';
-    const LOGO_BLOCKED_DOMAIN_KEY = 'logo_blocked_domain_v3';
+    const LOGO_FAILED_URL_KEY = 'logo_failed_url_v4';
+    const LOGO_ATTEMPT_TIMEOUT = 5000;
 
     const runtimeLogoResolveCache = new Map();
     const failedUrlCache = new Map();
-    const blockedDomainCache = new Map();
-    const domainFailStats = new Map();
     const PERF_SAMPLES_KEY = 'nav_perf_samples_v1';
     const PERF_BASELINE_KEY = 'nav_perf_baseline_v1';
     const perfMetrics = {
@@ -1289,16 +1284,6 @@ document.addEventListener('DOMContentLoaded', function() {
         window.addEventListener('scroll', startSampling, { passive: true });
     }
 
-    function getDomain(rawUrl) {
-        const normalized = normalizeUrl(rawUrl);
-        if (!normalized) return '';
-        try {
-            return new URL(normalized).hostname.toLowerCase();
-        } catch (e) {
-            return '';
-        }
-    }
-
     function readStorageJSON(key) {
         try {
             const raw = localStorage.getItem(key);
@@ -1345,11 +1330,8 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     hydrateExpireMap(LOGO_FAILED_URL_KEY, failedUrlCache);
-    hydrateExpireMap(LOGO_BLOCKED_DOMAIN_KEY, blockedDomainCache);
     pruneExpireMap(failedUrlCache);
-    pruneExpireMap(blockedDomainCache);
     persistExpireMap(LOGO_FAILED_URL_KEY, failedUrlCache);
-    persistExpireMap(LOGO_BLOCKED_DOMAIN_KEY, blockedDomainCache);
 
     function getSuccessCacheKey(url) {
         return `${LOGO_SUCCESS_PREFIX}${encodeURIComponent(url)}`;
@@ -1401,37 +1383,11 @@ document.addEventListener('DOMContentLoaded', function() {
         return failedUrlCache.has(normalized);
     }
 
-    function isDomainBlocked(url) {
-        pruneExpireMap(blockedDomainCache);
-        const domain = getDomain(url);
-        if (!domain) return false;
-        if (domain === window.location.hostname) return false;
-        return blockedDomainCache.has(domain);
-    }
-
     function markFailure(url) {
         const normalized = normalizeUrl(url);
         if (!normalized) return;
         failedUrlCache.set(normalized, Date.now() + LOGO_FAILED_URL_TTL);
         persistExpireMap(LOGO_FAILED_URL_KEY, failedUrlCache);
-
-        const domain = getDomain(normalized);
-        if (!domain) return;
-        if (domain === window.location.hostname) return;
-        const now = Date.now();
-        const current = domainFailStats.get(domain);
-        if (!current || now - current.windowStart > LOGO_DOMAIN_FAIL_WINDOW) {
-            domainFailStats.set(domain, { count: 1, windowStart: now });
-            return;
-        }
-        current.count += 1;
-        if (current.count >= LOGO_DOMAIN_FAIL_THRESHOLD) {
-            blockedDomainCache.set(domain, now + LOGO_DOMAIN_BLOCK_TTL);
-            persistExpireMap(LOGO_BLOCKED_DOMAIN_KEY, blockedDomainCache);
-            domainFailStats.delete(domain);
-        } else {
-            domainFailStats.set(domain, current);
-        }
     }
 
     function clearFailure(url) {
@@ -1440,43 +1396,17 @@ document.addEventListener('DOMContentLoaded', function() {
         if (failedUrlCache.delete(normalized)) {
             persistExpireMap(LOGO_FAILED_URL_KEY, failedUrlCache);
         }
-        const domain = getDomain(normalized);
-        if (!domain) return;
-        let changed = false;
-        if (domainFailStats.has(domain)) {
-            domainFailStats.delete(domain);
-        }
-        if (blockedDomainCache.has(domain)) {
-            blockedDomainCache.delete(domain);
-            changed = true;
-        }
-        if (changed) {
-            persistExpireMap(LOGO_BLOCKED_DOMAIN_KEY, blockedDomainCache);
-        }
     }
 
     function buildCandidateList(img) {
         const primary = normalizeUrl(img.dataset.src || '');
-        let fallbacks = img.dataset.fallback ? img.dataset.fallback.split('||').map(s => normalizeUrl(s.trim())).filter(Boolean) : [];
-        const yandex = [];
-        const google = [];
-        const others = [];
-        fallbacks.forEach(item => {
-            if (item.includes('favicon.yandex.net')) {
-                yandex.push(item);
-            } else if (item.includes('www.google.com/s2/favicons')) {
-                google.push(item);
-            } else {
-                others.push(item);
-            }
-        });
-        fallbacks = yandex.concat(google, others);
+        const fallbacks = img.dataset.fallback ? img.dataset.fallback.split('||').map(s => normalizeUrl(s.trim())).filter(Boolean) : [];
         const merged = [];
         const seen = new Set();
         const cachedPrimary = readSuccessCache(primary);
         [cachedPrimary, primary, ...fallbacks].forEach(item => {
             const normalized = normalizeUrl(item);
-            if (!normalized || seen.has(normalized) || isUrlFailed(normalized) || isDomainBlocked(normalized)) return;
+            if (!normalized || seen.has(normalized) || isUrlFailed(normalized)) return;
             seen.add(normalized);
             merged.push(normalized);
         });
@@ -1532,11 +1462,9 @@ document.addEventListener('DOMContentLoaded', function() {
         }
         img._loading = true;
         let index = 0;
-        let attempts = 0;
         let finished = false;
         let probe = null;
         let attemptTimer = 0;
-        let totalTimer = 0;
         let resolveLoading;
         const loading = new Promise(resolve => { resolveLoading = resolve; });
         img._loadPromise = loading;
@@ -1553,7 +1481,6 @@ document.addEventListener('DOMContentLoaded', function() {
             if (finished) return;
             finished = true;
             stopAttempt();
-            window.clearTimeout(totalTimer);
             img.src = resolvedUrl || defaultLogo;
             if (resolvedUrl) {
                 img.classList.remove('img-placeholder');
@@ -1572,16 +1499,15 @@ document.addEventListener('DOMContentLoaded', function() {
         const tryNext = function() {
             stopAttempt();
             if (finished) return;
-            if (index >= candidates.length || attempts >= 2) {
+            if (index >= candidates.length) {
                 finish();
                 return;
             }
             const current = normalizeUrl(candidates[index++]);
-            if (!current || isUrlFailed(current) || isDomainBlocked(current)) {
+            if (!current || isUrlFailed(current)) {
                 tryNext();
                 return;
             }
-            attempts += 1;
             const candidate = new Image();
             probe = candidate;
             const fail = function() {
@@ -1601,13 +1527,9 @@ document.addEventListener('DOMContentLoaded', function() {
             const visible = rect && rect.width > 0 && rect.height > 0 && rect.bottom > 0 &&
                 rect.right > 0 && rect.top < window.innerHeight && rect.left < window.innerWidth;
             candidate.fetchPriority = visible && current !== normalizeUrl(defaultLogo) ? 'auto' : 'low';
-            attemptTimer = window.setTimeout(fail, 3000);
+            attemptTimer = window.setTimeout(fail, LOGO_ATTEMPT_TIMEOUT);
             candidate.src = current;
         };
-        totalTimer = window.setTimeout(function() {
-            if (probe) markFailure(probe.src);
-            finish();
-        }, 6000);
         tryNext();
         return loading;
     }

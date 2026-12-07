@@ -1,4 +1,4 @@
-var cacheName = 'Noise导航-3.0-20261207-media-range';
+var cacheName = 'Noise导航-3.0-20261207-logo-fallback';
 var IMAGE_CACHE_MAX_ENTRIES = 2000;
 
 function withScope(path) {
@@ -85,6 +85,10 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
+  if (request.destination === 'image' && new URL(request.url).origin !== new URL(self.registration.scope).origin) {
+    return;
+  }
+
   // 接口请求：网络优先，保证热门排行等数据实时（失败时回退缓存）
   if (isApiRequest(request)) {
     event.respondWith(
@@ -103,7 +107,7 @@ self.addEventListener('fetch', function(event) {
     return;
   }
 
-  // 静态资源（含跨域图片）：缓存优先，加速加载与图片显示
+  // 静态资源：缓存优先，加速加载与图片显示
   event.respondWith(cacheFirst(request, event));
 });
 
@@ -159,8 +163,6 @@ function cacheWrite(request, clonedResponse) {
   }
 }
 
-// 允许入缓存的响应：常规成功响应 + 跨域不透明响应（卡片 logo 大多为外部 favicon，
-// 属 no-cors 不透明响应 status=0，之前因 ok=false 被拒之门外，导致重复访问反复慢速重拉）
 function isCacheableResponse(response) {
   if (!response) return false;
   return response.ok || response.type === 'opaque';
