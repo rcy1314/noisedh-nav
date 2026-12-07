@@ -739,8 +739,7 @@ body.io-black-mode .large-text {
                                                      width="40"
                                                      height="40"
                                                      decoding="async"
-                                                     fetchpriority="low"
-                                                     loading="lazy">
+                                                     fetchpriority="low">
                                             </div>
                                             <div class="url-info flex-fill">
                                                 <div class="text-sm overflowClip_1">
@@ -797,8 +796,7 @@ body.io-black-mode .large-text {
                                                      width="40"
                                                      height="40"
                                                      decoding="async"
-                                                     fetchpriority="low"
-                                                     loading="lazy">
+                                                     fetchpriority="low">
                                             </div>
                                             <div class="url-info flex-fill">
                                                 <div class="text-sm overflowClip_1">
@@ -854,8 +852,7 @@ body.io-black-mode .large-text {
                                                  width="40"
                                                  height="40"
                                                  decoding="async"
-                                                 fetchpriority="low"
-                                                 loading="lazy">
+                                                 fetchpriority="low">
                                         </div>
                                         <div class="url-info flex-fill">
                                             <div class="text-sm overflowClip_1">
@@ -952,6 +949,7 @@ document.addEventListener('DOMContentLoaded', function() {
             if (!toggleWrap) return;
             toggleWrap.style.display = list.style.display === 'none' ? 'none' : '';
         });
+        if (window.__navRefreshLazyImages) window.__navRefreshLazyImages(root);
     }
     function initCardListCollapse() {
         document.querySelectorAll('.row.card-list').forEach(list => {
@@ -1487,7 +1485,7 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function setDefaultLogoIfNeeded(img) {
         const defaultLogo = img.dataset.default || "{{ $defaultLogo }}";
-        if (!img.src || img.src === '' || img.src.endsWith('/') || img.src.endsWith('about:blank')) {
+        if (!img.src || img.src.endsWith('/') || img.src.endsWith('about:blank')) {
             img.src = defaultLogo;
         }
     }
@@ -1634,7 +1632,7 @@ document.addEventListener('DOMContentLoaded', function() {
         const tick = function() {
             while (preloadActive < PRELOAD_CONCURRENCY && preloadQueue.length) {
                 const img = preloadQueue.shift();
-                if (!img || img._loaded) {
+                if (!img || img._loaded || !isImageEligible(img)) {
                     queuedImages.delete(img);
                     continue;
                 }
@@ -1655,7 +1653,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function requestImageLoad(img, priority) {
-        if (!img || img._loaded) return;
+        if (!img || img._loaded || !isImageEligible(img)) return;
         if (queuedImages.has(img)) return;
         queuedImages.add(img);
         if (priority) {
@@ -1690,7 +1688,7 @@ document.addEventListener('DOMContentLoaded', function() {
     }
 
     function preloadListImages(list) {
-        const images = Array.from(list.querySelectorAll('img.lazy'));
+        const images = Array.from(list.querySelectorAll('img.lazy')).filter(isImageEligible);
         if (!images.length) return;
         const eagerLimit = 10;
         scheduleBurstLoad(images.slice(0, eagerLimit), 3);
@@ -1703,8 +1701,10 @@ document.addEventListener('DOMContentLoaded', function() {
         window.setTimeout(() => enqueuePreloadImages(lazyPart), 180);
     }
 
-    function ensureDefaultLogo() {
-        document.querySelectorAll('img.lazy').forEach(setDefaultLogoIfNeeded);
+    function isImageEligible(img) {
+        const grid = img.closest('.card-list');
+        if (!grid || grid.style.display === 'none') return false;
+        return !img.closest('.is-collapsed-item') || grid.classList.contains('is-expanded');
     }
 
     const pendingLazyImages = new Set();
@@ -1712,6 +1712,7 @@ document.addEventListener('DOMContentLoaded', function() {
     const lazyObserver = ('IntersectionObserver' in window) ? new window.IntersectionObserver((entries, obs) => {
         entries.forEach(entry => {
             if (!entry.isIntersecting) return;
+            if (!isImageEligible(entry.target)) return;
             setDefaultLogoIfNeeded(entry.target);
             requestImageLoad(entry.target, true);
             pendingLazyImages.delete(entry.target);
@@ -1721,7 +1722,6 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function observeLazyImage(img) {
         if (img.classList.contains('_observed')) return;
-        setDefaultLogoIfNeeded(img);
         if (lazyObserver) {
             lazyObserver.observe(img);
             img.classList.add('_observed');
@@ -1732,6 +1732,12 @@ document.addEventListener('DOMContentLoaded', function() {
 
     function trackLazyImage(img) {
         if (!img || img._loaded) return;
+        if (!isImageEligible(img)) {
+            if (lazyObserver) lazyObserver.unobserve(img);
+            pendingLazyImages.delete(img);
+            img.classList.remove('_observed');
+            return;
+        }
         pendingLazyImages.add(img);
         observeLazyImage(img);
     }
@@ -1768,8 +1774,9 @@ document.addEventListener('DOMContentLoaded', function() {
         });
     }
 
-    function initLazyLoading() {
-        document.querySelectorAll('img.lazy[data-src]').forEach(trackLazyImage);
+    function initLazyLoading(scope) {
+        const root = scope && scope.querySelectorAll ? scope : document;
+        root.querySelectorAll('img.lazy[data-src]').forEach(trackLazyImage);
         if (!lazyObserver) {
             fallbackAttached = true;
             window.addEventListener('scroll', scheduleFallbackScan, { passive: true });
@@ -1783,11 +1790,14 @@ document.addEventListener('DOMContentLoaded', function() {
         page.style.display = 'block';
     });
 
-    // 确保所有图片都有defaultLogo
-    ensureDefaultLogo();
-    
     // 初始懒加载
+    window.__navRefreshLazyImages = initLazyLoading;
     initLazyLoading();
+    document.getElementById('content').addEventListener('click', function(event) {
+        const control = event.target.closest('.subcat-tab, .card-list-toggle-btn, .latest-sort-btn');
+        if (control) initLazyLoading(control.closest('.category-block'));
+    });
+    window.addEventListener('hashchange', function() { initLazyLoading(); });
 
     // 仅预加载首个可见列表，避免一次性加载过多图片
     const firstVisibleList = Array.from(document.querySelectorAll('.row.card-list')).find(list => list.style.display !== 'none');

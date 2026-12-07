@@ -1,4 +1,4 @@
-var cacheName = 'Noise导航-3.0-20261206';
+var cacheName = 'Noise导航-3.0-20261207';
 var IMAGE_CACHE_MAX_ENTRIES = 2000;
 
 function withScope(path) {

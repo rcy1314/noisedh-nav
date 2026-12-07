@@ -155,18 +155,16 @@
 
             // 交给主题的懒加载/回退逻辑处理，加载失败或空白会自动回退默认 logo
             var img = clone.querySelector('img.lazy');
-            if (img) img.removeAttribute('loading');
+            if (img) {
+                img.removeAttribute('loading');
+                img.classList.remove('_observed');
+            }
 
             grid.appendChild(clone);
         });
 
         // 首次构建时主题的加载器还没挂到 window 上，交给 DOMContentLoaded 的初始化；
         // 服务端数据返回后重建的卡片需要主动触发一次
-        if (typeof window.__navLoadImage === 'function') {
-            grid.querySelectorAll('img.lazy[data-src]').forEach(function (img) {
-                window.__navLoadImage(img);
-            });
-        }
     }
 
     // 服务端数据回来后重新选一次人：榜单是按点击量挑选的，不能只排序不换卡片
@@ -213,6 +211,9 @@
             });
             grid.appendChild(frag);
             syncCollapse(grid);
+            if (typeof window.__navRefreshLazyImages === 'function') {
+                window.__navRefreshLazyImages(grid);
+            }
         });
     }
 
